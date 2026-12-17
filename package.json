@@ -1,0 +1,26 @@
+{
+  "name": "smart-pick",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "hono": "^5.0.3",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/tsconfig": "^0.9.1",
+    "cf": "^1.1.0",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.4",
+    "vue-tsc": "^3.4.2",
+    "wrangler": "^4.173.1"
+  }
+}
