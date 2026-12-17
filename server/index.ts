@@ -1,5 +1,10 @@
 import { Hono } from "hono";
-import type { ApiResponse, HealthData, Category } from "../shared/types";
+import type {
+  ApiResponse,
+  HealthData,
+  Category,
+  Product,
+} from "../shared/types";
 const app = new Hono();
 
 app.get("/api/health", (c) => {
@@ -45,4 +50,34 @@ app.get("/api/categories", (c) => {
   return c.json(result);
 });
 
+app.get("/api/products", (c) => {
+  const result: ApiResponse<Product[]> = {
+    code: 200,
+    message: "获取商品列表成功",
+    data: [
+      {
+        id: 1001,
+        name: "MacBook Air",
+        categoryId: 2,
+        price: 5999,
+        stock: 12,
+      },
+      {
+        id: 1002,
+        name: "小米 15",
+        categoryId: 1,
+        price: 3999,
+        stock: 20,
+      },
+      {
+        id: 1003,
+        name: "iPad Air",
+        categoryId: 3,
+        price: 4299,
+        stock: 8,
+      },
+    ],
+  };
+  return c.json(result);
+});
 export default app;

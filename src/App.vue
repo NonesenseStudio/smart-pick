@@ -1,17 +1,54 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, onMounted, computed } from "vue";
 import { getHealth } from "./api/health";
 import { getCategories } from "./api/category";
-import type { HealthData, Category } from "../shared/types";
+import { getProducts } from "./api/product";
+import type { HealthData, Category, Product } from "../shared/types";
 
 const health = ref<HealthData | null>(null);
 const loading = ref(false);
 const error = ref("");
+const keyword = ref("");
 
 // 商品分类
 const categories = ref<Category[]>([]);
 const categoryLoading = ref(false);
 const categoryError = ref("");
+const selectedCategoryId = ref<number | null>(null);
+
+// 商品列表
+const products = ref<Product[]>([]);
+const productLoading = ref(false);
+const productError = ref("");
+const price = ref(100);
+const quantity = ref(3);
+
+const total = computed(() => {
+  return price.value * quantity.value;
+});
+
+const filteredProducts = computed(() => {
+  if (selectedCategoryId.value === null && !keyword.value) {
+    return products.value;
+  }
+
+  if (selectedCategoryId.value === null && keyword.value) {
+    console.log(1);
+    return products.value.filter((item) =>
+      item.name.toLowerCase().includes(keyword.value.toLowerCase()),
+    );
+  }
+  if (selectedCategoryId.value && !keyword.value) {
+    return products.value.filter(
+      (item) => item.categoryId === selectedCategoryId.value,
+    );
+  }
+  return products.value.filter(
+    (item) =>
+      item.categoryId === selectedCategoryId.value &&
+      item.name.toLowerCase().includes(keyword.value.toLowerCase()),
+  );
+});
 
 async function checkHealth() {
   loading.value = true;
@@ -41,9 +78,24 @@ async function loadCategories() {
   }
 }
 
+async function loadProducts() {
+  productLoading.value = true;
+  productError.value = "";
+
+  try {
+    products.value = await getProducts();
+  } catch (err) {
+    products.value = [];
+    productError.value = err instanceof Error ? err.message : "请求失败";
+  } finally {
+    productLoading.value = false;
+  }
+}
+
 onMounted(() => {
   checkHealth();
   loadCategories();
+  loadProducts();
 });
 </script>
 
@@ -60,24 +112,55 @@ onMounted(() => {
 
     <button :disabled="loading" @click="checkHealth">重新检查</button>
 
-    <h2>商品分类</h2>
+    <h2>商品列表</h2>
+    <label for="category">商品分类：</label>
 
-    <p v-if="categoryLoading">正在加载商品分类…</p>
+    <select
+      id="category"
+      v-model="selectedCategoryId"
+      :disabled="categoryLoading || !!categoryError"
+    >
+      <option :value="null">全部商品</option>
 
-    <p v-else-if="categoryError">
-      {{ categoryError }}
+      <option v-for="item in categories" :key="item.id" :value="item.id">
+        {{ item.name }}
+      </option>
+    </select>
+    <input v-model="keyword" placeholder="搜索商品名称" />
+    <p v-if="productLoading">正在加载商品列表...</p>
+    <p v-else-if="productError">
+      {{ productError }}
     </p>
 
-    <ul v-else-if="categories.length">
-      <li v-for="item in categories" :key="item.id">
-        {{ item.name }}
-      </li>
-    </ul>
+    <table v-else-if="filteredProducts.length">
+      <thead>
+        <tr>
+          <th>商品ID</th>
+          <th>商品名称</th>
+          <th>分类ID</th>
+          <th>价格</th>
+          <th>库存</th>
+        </tr>
+      </thead>
 
-    <p v-else>暂无商品分类</p>
+      <tbody>
+        <tr v-for="item in filteredProducts" :key="item.id">
+          <td>{{ item.id }}</td>
+          <td>{{ item.name }}</td>
+          <td>
+            {{
+              categories.find((c) => c.id === item.categoryId)?.name ??
+              "未知分类"
+            }}
+          </td>
+          <td>￥{{ item.price }}</td>
+          <td>{{ item.stock }}</td>
+        </tr>
+      </tbody>
+    </table>
 
-    <button :disabled="categoryLoading" @click="loadCategories">
-      刷新分类
-    </button>
+    <p v-else>暂无符合条件的商品</p>
+
+    <button :disabled="productLoading" @click="loadProducts">刷新商品</button>
   </main>
 </template>
