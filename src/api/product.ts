@@ -1,17 +1,16 @@
-import type { ApiResponse, Product } from "../../shared/types";
+import type { Product, CreateProductInput } from "../../shared/types";
+import { request } from "./request.ts";
 
-export async function getProducts(): Promise<Product[]> {
-  const response = await fetch("/api/products");
+export function getProducts(): Promise<Product[]> {
+  return request<Product[]>("/api/products");
+}
 
-  if (!response.ok) {
-    throw new Error(`请求失败：HTTP ${response.status}`);
-  }
-
-  const result: ApiResponse<Product[]> = await response.json();
-
-  if (result.code !== 200) {
-    throw new Error(result.message);
-  }
-
-  return result.data;
+export function createProduct(input: CreateProductInput): Promise<Product> {
+  return request<Product>("/api/products", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(input),
+  });
 }

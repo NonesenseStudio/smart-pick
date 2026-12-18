@@ -1,166 +1,107 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from "vue";
+import { ref, computed, onMounted } from "vue";
+import { Button as AButton, Input as AInput, Select as ASelect, Card as ACard, ConfigProvider, Layout as ALayout, LayoutHeader as ALayoutHeader, LayoutContent as ALayoutContent, Alert as AAlert, Empty as AEmpty } from "antdv-next";
+import zhCN from "antdv-next/locale/zh_CN";
+import Chat from "./components/Chat.vue";
 import { getHealth } from "./api/health";
-import { getCategories } from "./api/category";
 import { getProducts } from "./api/product";
-import type { HealthData, Category, Product } from "../shared/types";
+import { getCategories } from "./api/category";
+import { request } from "./api/request";
+import type { CartItem, Category, Product, HealthData } from "../shared/types";
 
-const health = ref<HealthData | null>(null);
-const loading = ref(false);
-const error = ref("");
-const keyword = ref("");
-
-// 商品分类
-const categories = ref<Category[]>([]);
-const categoryLoading = ref(false);
-const categoryError = ref("");
-const selectedCategoryId = ref<number | null>(null);
-
-// 商品列表
+const tab = ref("选购助手");
+const health = ref<HealthData>();
 const products = ref<Product[]>([]);
-const productLoading = ref(false);
-const productError = ref("");
-const price = ref(100);
-const quantity = ref(3);
+const categories = ref<Category[]>([]);
+const cart = ref<CartItem[]>([]);
+const keyword = ref("");
+const category = ref("");
+const sort = ref(0);
+const error = ref("");
+const busy = ref(false);
+const count = computed(() => cart.value.reduce((n, p) => n + p.quantity, 0));
+const total = computed(() => cart.value.reduce((n, p) => n + p.quantity * p.price, 0));
+const filtered = computed(() => products.value.filter(p =>
+  (!category.value || p.categoryId === Number(category.value)) &&
+  p.name.toLowerCase().includes(keyword.value.trim().toLowerCase())
+).sort((a,b) => sort.value * (a.price - b.price)));
 
-const total = computed(() => {
-  return price.value * quantity.value;
-});
-
-const filteredProducts = computed(() => {
-  if (selectedCategoryId.value === null && !keyword.value) {
-    return products.value;
-  }
-
-  if (selectedCategoryId.value === null && keyword.value) {
-    console.log(1);
-    return products.value.filter((item) =>
-      item.name.toLowerCase().includes(keyword.value.toLowerCase()),
-    );
-  }
-  if (selectedCategoryId.value && !keyword.value) {
-    return products.value.filter(
-      (item) => item.categoryId === selectedCategoryId.value,
-    );
-  }
-  return products.value.filter(
-    (item) =>
-      item.categoryId === selectedCategoryId.value &&
-      item.name.toLowerCase().includes(keyword.value.toLowerCase()),
-  );
-});
-
-async function checkHealth() {
-  loading.value = true;
+async function run(action: () => Promise<void>) {
+  busy.value = true;
   error.value = "";
-
-  try {
-    health.value = await getHealth();
-  } catch (err) {
-    health.value = null;
-    error.value = err instanceof Error ? err.message : "请求失败";
-  } finally {
-    loading.value = false;
-  }
+  try { await action(); }
+  catch (e) { error.value = e instanceof Error ? e.message : "请求失败，请重试"; }
+  finally { busy.value = false; }
 }
-
-async function loadCategories() {
-  categoryLoading.value = true;
-  categoryError.value = "";
-
-  try {
-    categories.value = await getCategories();
-  } catch (err) {
-    categories.value = [];
-    categoryError.value = err instanceof Error ? err.message : "请求失败";
-  } finally {
-    categoryLoading.value = false;
-  }
+async function refresh() {
+  health.value = await getHealth();
+  categories.value = await getCategories();
+  products.value = await getProducts();
+  cart.value = await request<CartItem[]>("/api/cart");
 }
-
-async function loadProducts() {
-  productLoading.value = true;
-  productError.value = "";
-
-  try {
-    products.value = await getProducts();
-  } catch (err) {
-    products.value = [];
-    productError.value = err instanceof Error ? err.message : "请求失败";
-  } finally {
-    productLoading.value = false;
-  }
+function update(productId: number, quantity: number) {
+  run(async () => {
+    await request("/api/cart", {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productId, quantity }),
+    });
+    cart.value = await request<CartItem[]>("/api/cart");
+  });
 }
-
-onMounted(() => {
-  checkHealth();
-  loadCategories();
-  loadProducts();
-});
+function quantity(id: number) {
+  return cart.value.find(p => p.id === id)?.quantity ?? 0;
+}
+onMounted(() => run(refresh));
 </script>
 
 <template>
-  <main>
-    <h1>SmartPick</h1>
-    <p v-if="loading">正在检查服务器状态...</p>
-    <p v-else-if="error">{{ error }}</p>
-    <div v-else-if="health">
-      <p>服务名称：{{ health.name }}</p>
-      <p>服务版本：{{ health.version }}</p>
-      <p>服务状态：运行正常</p>
-    </div>
-
-    <button :disabled="loading" @click="checkHealth">重新检查</button>
-
-    <h2>商品列表</h2>
-    <label for="category">商品分类：</label>
-
-    <select
-      id="category"
-      v-model="selectedCategoryId"
-      :disabled="categoryLoading || !!categoryError"
-    >
-      <option :value="null">全部商品</option>
-
-      <option v-for="item in categories" :key="item.id" :value="item.id">
-        {{ item.name }}
-      </option>
-    </select>
-    <input v-model="keyword" placeholder="搜索商品名称" />
-    <p v-if="productLoading">正在加载商品列表...</p>
-    <p v-else-if="productError">
-      {{ productError }}
-    </p>
-
-    <table v-else-if="filteredProducts.length">
-      <thead>
-        <tr>
-          <th>商品ID</th>
-          <th>商品名称</th>
-          <th>分类ID</th>
-          <th>价格</th>
-          <th>库存</th>
-        </tr>
-      </thead>
-
-      <tbody>
-        <tr v-for="item in filteredProducts" :key="item.id">
-          <td>{{ item.id }}</td>
-          <td>{{ item.name }}</td>
-          <td>
-            {{
-              categories.find((c) => c.id === item.categoryId)?.name ??
-              "未知分类"
-            }}
-          </td>
-          <td>￥{{ item.price }}</td>
-          <td>{{ item.stock }}</td>
-        </tr>
-      </tbody>
-    </table>
-
-    <p v-else>暂无符合条件的商品</p>
-
-    <button :disabled="productLoading" @click="loadProducts">刷新商品</button>
-  </main>
+  <config-provider :locale="zhCN" :theme="{ token: { colorPrimary: '#d63d29', borderRadius: 10 } }"><a-layout>
+  <a-layout-header v-if="tab !== '选购助手'" class="pageHeader"><nav>
+    <b>SmartPick</b>
+    <a-button v-for="name in ['选购助手','商品','购物车']" :key="name"
+      :aria-pressed="tab === name" @click="tab = name">
+      {{ name }}{{ name === '购物车' ? ' (' + count + ')' : '' }}
+    </a-button>
+  </nav></a-layout-header>
+  <a-layout-content :class="['pageContent', { chatPage: tab === '选购助手' }]">
+    <a-alert v-if="error && tab !== '选购助手'" type="error" :message="error" show-icon><template #action><a-button @click="run(refresh)">重新加载</a-button></template></a-alert>
+    <Chat v-show="tab === '选购助手'" :ai="health?.ai">
+      <nav class="chatNav">
+        <b>SmartPick</b>
+        <a-button v-for="name in ['选购助手','商品','购物车']" :key="name"
+          :aria-pressed="tab === name" @click="tab = name">
+          {{ name }}{{ name === '购物车' ? ' (' + count + ')' : '' }}
+        </a-button>
+      </nav>
+    </Chat>
+    <a-card v-if="tab === '商品'" class="pageCard">
+      <h1>商品列表</h1>
+      <div class="choices">
+        <a-input v-model:value="keyword" aria-label="搜索商品名称" placeholder="搜索商品名称" />
+        <a-select v-model:value="category" aria-label="商品分类" style="min-width:140px" :options="[{ value: '', label: '全部分类' }, ...categories.map(c => ({ value: String(c.id), label: c.name }))]" />
+        <a-select v-model:value="sort" aria-label="价格排序" style="min-width:150px" :options="[{ value: 0, label: '默认排序' }, { value: 1, label: '价格从低到高' }, { value: -1, label: '价格从高到低' }]" />
+        <a-button :disabled="busy" @click="run(refresh)">刷新商品</a-button>
+      </div>
+      <div class="row item" v-for="p in filtered" :key="p.id">
+        <div><strong>{{ p.name }} · ¥{{ p.price }}</strong>
+          <small>{{ categories.find(c => c.id === p.categoryId)?.name }} · 库存 {{ p.stock }}</small>
+        </div>
+        <a-button :disabled="busy || quantity(p.id) >= p.stock" @click="update(p.id, quantity(p.id)+1)">加入购物车</a-button>
+      </div>
+      <a-empty v-if="!busy && !filtered.length" description="暂无符合条件的商品" />
+    </a-card>
+    <a-card v-if="tab === '购物车'" class="pageCard">
+      <h1>购物车</h1>
+      <div class="row item" v-for="p in cart" :key="p.id">
+        <strong>{{ p.name }} · ¥{{ p.price }}</strong>
+        <div class="row">
+          <a-button :disabled="busy" @click="update(p.id,p.quantity-1)">{{ p.quantity === 1 ? '移除' : '减少' }}</a-button>
+          {{ p.quantity }}
+          <a-button :disabled="busy || p.quantity >= p.stock" @click="update(p.id,p.quantity+1)">增加</a-button>
+        </div>
+      </div>
+      <h2 v-if="cart.length">合计 ¥{{ total.toFixed(2) }}</h2>
+      <a-empty v-else-if="!busy" description="购物车还是空的"><a-button type="primary" @click="tab='商品'">挑选商品</a-button></a-empty>
+    </a-card>
+  </a-layout-content></a-layout></config-provider>
 </template>

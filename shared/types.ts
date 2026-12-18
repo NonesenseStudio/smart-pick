@@ -7,6 +7,7 @@ export interface ApiResponse<T> {
 export interface HealthData {
   name: string;
   version: string;
+  ai: boolean;
 }
 
 export interface Category {
@@ -20,4 +21,20 @@ export interface Product {
   categoryId: number;
   price: number;
   stock: number;
+}
+
+export type CreateProductInput = Omit<Product, "id">;
+
+export interface CartItem extends Product {
+  quantity: number;
+}
+
+export interface ChatReply {
+  reply: string;
+  mode: "ai" | "demo";
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
 }
