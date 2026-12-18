@@ -14,6 +14,7 @@ defineProps<{
   categories: Category[];
   filtered: Product[];
   busy: boolean;
+  productError: string;
   quantity: (id: number) => number;
 }>();
 const emit = defineEmits<{
@@ -75,7 +76,7 @@ const emit = defineEmits<{
       >
     </div>
     <a-empty
-      v-if="!busy && !filtered.length"
+      v-if="!busy && !productError && !filtered.length"
       description="暂无符合条件的商品"
     />
   </a-card>

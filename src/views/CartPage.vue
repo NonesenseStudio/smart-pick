@@ -2,7 +2,12 @@
 import { useRouter } from "vue-router";
 import { Button as AButton, Card as ACard, Empty as AEmpty } from "antdv-next";
 import type { CartItem } from "../../shared/types";
-defineProps<{ cart: CartItem[]; total: number; busy: boolean }>();
+defineProps<{
+  cart: CartItem[];
+  total: number;
+  busy: boolean;
+  cartError: string;
+}>();
 const emit = defineEmits<{ "update-cart": [id: number, quantity: number] }>();
 const router = useRouter();
 </script>
@@ -26,7 +31,7 @@ const router = useRouter();
       </div>
     </div>
     <h2 v-if="cart.length">合计 ¥{{ total.toFixed(2) }}</h2>
-    <a-empty v-else-if="!busy" description="购物车还是空的"
+    <a-empty v-else-if="!busy && !cartError" description="购物车还是空的"
       ><a-button type="primary" @click="router.push('/products')"
         >挑选商品</a-button
       ></a-empty

@@ -45,14 +45,13 @@ const {
   keyword,
   category,
   sort,
-  error,
-  busy,
+  states,
   count,
   total,
   filtered,
 } = storeToRefs(shop);
-const { run, refresh, update, quantity } = shop;
-onMounted(() => run(refresh));
+const { refresh, update, quantity } = shop;
+onMounted(() => void refresh());
 </script>
 
 <template>
@@ -77,12 +76,24 @@ onMounted(() => run(refresh));
         :class="['pageContent', { chatPage: tab === '选购助手' }]"
       >
         <a-alert
-          v-if="error && tab !== '选购助手'"
+          v-if="
+            (tab === '商品'
+              ? states.products.error ||
+                states.categories.error ||
+                states.cart.error
+              : states.cart.error) && tab !== '选购助手'
+          "
           type="error"
-          :message="error"
+          :message="
+            tab === '商品'
+              ? states.products.error ||
+                states.categories.error ||
+                states.cart.error
+              : states.cart.error
+          "
           show-icon
           ><template #action
-            ><a-button @click="run(refresh)">{{
+            ><a-button @click="refresh()">{{
               $t("reload")
             }}</a-button></template
           ></a-alert
@@ -102,11 +113,17 @@ onMounted(() => run(refresh));
               @update:sort="sort = $event"
               :categories="categories"
               :filtered="filtered"
-              :busy="busy"
+              :product-error="states.products.error"
+              :cart-error="states.cart.error"
+              :busy="
+                tab === '商品'
+                  ? states.products.busy || states.cart.busy
+                  : states.cart.busy
+              "
               :quantity="quantity"
               :cart="cart"
               :total="total"
-              @refresh="run(refresh)"
+              @refresh="refresh()"
               @update-cart="update"
               ><PageHeader
                 :tab="tab"

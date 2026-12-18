@@ -9,5 +9,5 @@ export async function request<T>(
   if (!response.ok || result?.code !== 200) {
     throw new Error(result?.message || `请求失败，HTTP ${response.status}`);
   }
-  return result.data;
+  return result.data as T;
 }

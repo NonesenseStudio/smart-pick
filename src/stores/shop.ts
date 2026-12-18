@@ -1,4 +1,4 @@
-import { computed, ref } from "vue";
+import { computed, ref, reactive, watch } from "vue";
 import { defineStore } from "pinia";
 import { getHealth } from "../api/health";
 import { getProducts } from "../api/product";
@@ -18,41 +18,79 @@ export const useShopStore = defineStore("shop", () => {
   const keyword = ref("");
   const category = ref("");
   const sort = ref(0);
-  const error = ref("");
-  const busy = ref(false);
+  const states = reactive({
+    health: { busy: false, error: "" },
+    categories: { busy: false, error: "" },
+    products: { busy: false, error: "" },
+    cart: { busy: false, error: "" },
+  });
+  const busy = computed(() => states.products.busy || states.cart.busy);
+  const error = computed(
+    () => states.products.error || states.categories.error || states.cart.error,
+  );
+  let productRequest = 0;
   const count = computed(() => cart.value.reduce((n, p) => n + p.quantity, 0));
   const total = computed(() =>
     cart.value.reduce((n, p) => n + p.quantity * p.price, 0),
   );
   const filtered = computed(() =>
-    products.value
-      .filter(
-        (p) =>
-          (!category.value || p.categoryId === Number(category.value)) &&
-          p.name.toLowerCase().includes(keyword.value.trim().toLowerCase()),
-      )
-      .sort((a, b) => sort.value * (a.price - b.price)),
+    [...products.value].sort((a, b) => sort.value * (a.price - b.price)),
   );
-
-  async function run(action: () => Promise<void>) {
-    busy.value = true;
-    error.value = "";
+  async function load<K extends keyof typeof states>(
+    key: K,
+    action: () => Promise<void>,
+  ) {
+    states[key].busy = true;
+    states[key].error = "";
     try {
       await action();
     } catch (e) {
-      error.value = e instanceof Error ? e.message : "请求失败，请重试";
+      states[key].error = e instanceof Error ? e.message : "请求失败，请重试";
     } finally {
-      busy.value = false;
+      states[key].busy = false;
     }
   }
+  async function loadProducts() {
+    const sequence = ++productRequest;
+    states.products.busy = true;
+    states.products.error = "";
+    try {
+      const result = await getProducts({
+        keyword: keyword.value.trim(),
+        categoryId: category.value ? Number(category.value) : undefined,
+      });
+      if (sequence === productRequest) products.value = result;
+    } catch (e) {
+      if (sequence === productRequest)
+        states.products.error =
+          e instanceof Error ? e.message : "请求失败，请重试";
+    } finally {
+      if (sequence === productRequest) states.products.busy = false;
+    }
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  watch([keyword, category], () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      void loadProducts();
+    }, 250);
+  });
   async function refresh() {
-    health.value = await getHealth();
-    categories.value = await getCategories();
-    products.value = await getProducts();
-    cart.value = await request<CartItem[]>("/api/cart");
+    await Promise.all([
+      load("health", async () => {
+        health.value = await getHealth();
+      }),
+      load("categories", async () => {
+        categories.value = await getCategories();
+      }),
+      loadProducts(),
+      load("cart", async () => {
+        cart.value = await request<CartItem[]>("/api/cart");
+      }),
+    ]);
   }
   function update(productId: number, quantity: number) {
-    run(async () => {
+    void load("cart", async () => {
       await request("/api/cart", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -78,7 +116,7 @@ export const useShopStore = defineStore("shop", () => {
     count,
     total,
     filtered,
-    run,
+    states,
     refresh,
     update,
     quantity,
