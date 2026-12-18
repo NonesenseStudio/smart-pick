@@ -12,17 +12,24 @@ function submit(value: string) {
 }
 </script>
 <template>
-  <div>
+  <div class="chatInput">
     <Sender
       :value="draft"
       :loading="pending"
       :auto-size="{ minRows: 2, maxRows: 8 }"
-      placeholder="输入商品分类和预算"
-      aria-label="选购需求"
+      :placeholder="$t('inputPlaceholder')"
+      :aria-label="$t('shoppingNeeds')"
       @change="draft = $event.slice(0, 500)"
       @submit="submit"
       @cancel="emit('stop')"
     />
-    <small v-if="ai === false">本地筛选 · 仅按本次输入匹配</small>
+    <small v-if="ai === false">{{ $t("localFilter") }}</small>
   </div>
 </template>
+
+<style scoped>
+.chatInput {
+  width: 100%;
+  min-width: 0;
+}
+</style>

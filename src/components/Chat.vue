@@ -1,78 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from "vue";
-import {
-  Button as AButton,
-  Input as AInput,
-  Select as ASelect,
-  Modal as AModal,
-  Alert as AAlert,
-} from "antdv-next";
-import { Bubble, Conversations } from "@antdv-next/x";
-import type { ConversationItemType } from "@antdv-next/x";
+import { computed, h, nextTick, onBeforeUnmount, ref } from "vue";
+import { Button as AButton, Modal as AModal, message } from "antdv-next";
+import { Bubble, Conversations, Actions } from "@antdv-next/x";
+import type { ConversationItemType, ItemType } from "@antdv-next/x";
+import { ReloadOutlined } from "@antdv-next/icons";
 import { chat } from "../api/chat";
+import ChatSettings from "./chat/ChatSettings.vue";
+import BrandLogo from "./BrandLogo.vue";
 import ChatInputField from "./chat/ChatInputField.vue";
 import Panel from "./chat/IconPanelLeftOutline16.vue";
 import Plus from "./chat/IconNewChatOutline20.vue";
-import Copy from "./chat/IconCopyOutline16.vue";
-import {
-  defaultSettings,
-  loadSettings,
-  settingsKey,
-  type ApiSettings,
-} from "../api/settings";
+import { loadSettings, type ApiSettings } from "../api/settings";
 
-const props = defineProps<{ ai?: boolean }>();
+type ColorTheme = "light" | "dark" | "system";
+const props = defineProps<{ ai?: boolean; colorTheme: ColorTheme }>();
+const emit = defineEmits<{ "update:color-theme": [value: ColorTheme] }>();
 const settings = ref<ApiSettings | null>(loadSettings());
-const editing = ref(false);
-const form = ref<ApiSettings>({ ...defaultSettings });
-const settingsError = ref("");
-function editSettings() {
-  form.value = { ...(settings.value || defaultSettings) };
-  settingsError.value = "";
-  editing.value = true;
-}
-function changeProtocol() {
-  const known = ["https://api.openai.com/v1", "https://api.anthropic.com/v1"];
-  if (!form.value.baseUrl || known.includes(form.value.baseUrl)) {
-    form.value.baseUrl =
-      form.value.protocol === "anthropic" ? known[1]! : known[0]!;
-  }
-}
-function saveSettings() {
-  const value = {
-    ...form.value,
-    baseUrl: form.value.baseUrl.trim().replace(/\/+$/, ""),
-    model: form.value.model.trim(),
-    apiKey: form.value.apiKey.trim(),
-  };
-  try {
-    const url = new URL(value.baseUrl);
-    if (
-      !["http:", "https:"].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      !value.model
-    )
-      throw new Error();
-    localStorage.setItem(settingsKey, JSON.stringify(value));
-    settings.value = value;
-    editing.value = false;
-  } catch {
-    settingsError.value =
-      "请填写有效的接口地址和模型名称，并检查浏览器存储是否可用";
-  }
-}
-function clearSettings() {
-  try {
-    localStorage.removeItem(settingsKey);
-    settings.value = null;
-    editing.value = false;
-  } catch {
-    settingsError.value = "无法清除配置，请检查浏览器存储";
-  }
-}
+const settingsDialog = ref<InstanceType<typeof ChatSettings>>();
 type Turn = {
   question: string;
   reply: string;
@@ -80,7 +24,7 @@ type Turn = {
 };
 type Session = { id: string; turns: Turn[] };
 const storageKey = "smartpick.chats.v1";
-const notice = ref("");
+const [messageApi, ContextHolder] = message.useMessage();
 function load(): Session[] {
   try {
     const saved: Session[] = JSON.parse(
@@ -95,7 +39,9 @@ function load(): Session[] {
         ),
     );
   } catch {
-    notice.value = "无法读取本机对话";
+    void nextTick(() => {
+      messageApi.error("无法读取本机对话");
+    });
     return [];
   }
 }
@@ -123,7 +69,7 @@ function save() {
   try {
     localStorage.setItem(storageKey, JSON.stringify(sessions.value));
   } catch {
-    notice.value = "无法保存对话，请检查浏览器存储空间";
+    messageApi.error("无法保存对话，请检查浏览器存储空间");
   }
 }
 function scroll() {
@@ -151,18 +97,24 @@ function remove(id: string) {
   sessions.value = sessions.value.filter((s) => s.id !== id);
   save();
 }
-async function copy(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    notice.value = "已复制回复";
-  } catch {
-    notice.value = "复制失败，请手动选择文字";
-  }
-  setTimeout(() => {
-    notice.value = "";
-  }, 2000);
-}
 onBeforeUnmount(() => controller.value?.abort());
+
+function turnActions(turn: Turn, i: number): ItemType[] {
+  const items: ItemType[] = [];
+  if (turn.reply)
+    items.push({
+      key: "copy",
+      actionRender: () => h(Actions.Copy, { text: turn.reply }),
+    });
+  if (!controller.value && i === current.value!.turns.length - 1)
+    items.push({
+      key: "retry",
+      label: turn.state === "done" ? "重新生成" : "重试",
+      icon: h(ReloadOutlined),
+      onItemClick: () => send(turn.question, true),
+    });
+  return items;
+}
 
 async function send(question: string, retry = false) {
   if (controller.value) return;
@@ -209,14 +161,15 @@ async function send(question: string, retry = false) {
 
 <template>
   <div class="frame" @keydown.esc="open = false">
+    <ContextHolder />
     <Transition name="fade"
       ><div v-if="open" class="shade" @click="open = false"></div
     ></Transition>
     <Transition name="sidebar"
       ><aside v-if="open" class="sider">
         <div class="top">
-          <span class="appName">历史对话</span>
-          <a-button aria-label="收起侧栏" @click="open = false"
+          <BrandLogo />
+          <a-button type="text" aria-label="收起侧栏" @click="open = false"
             ><Panel
           /></a-button>
         </div>
@@ -235,22 +188,25 @@ async function send(question: string, retry = false) {
           :menu="conversationMenu"
           @active-change="select"
         />
-        <a-button class="settingsButton" @click="editSettings"
-          >模型设置</a-button
+        <a-button
+          type="text"
+          class="settingsButton"
+          @click="settingsDialog?.editSettings()"
+          >{{ $t("settings") }}</a-button
         >
       </aside></Transition
     >
     <div class="main">
-      <div class="bar">
-        <a-button v-if="!open" aria-label="展开侧栏" @click="open = true"
+      <div class="bar" :class="{ sidebarOpen: open }">
+        <a-button
+          v-if="!open"
+          type="text"
+          aria-label="展开侧栏"
+          @click="open = true"
           ><Panel
         /></a-button>
         <slot />
-        <a-button v-if="!open" class="settingsShortcut" @click="editSettings"
-          >模型设置</a-button
-        >
       </div>
-      <div v-if="notice" role="status" class="notice">{{ notice }}</div>
       <div class="content">
         <div class="container" :class="{ conversation: current }">
           <div v-if="current" ref="list" class="messages" role="log">
@@ -271,20 +227,13 @@ async function send(question: string, retry = false) {
                 >回复失败，请重试</span
               >
               <span v-if="turn.state === 'stopped'">已停止生成</span>
-              <div class="actions">
-                <a-button
-                  v-if="turn.reply"
-                  aria-label="复制回复"
-                  @click="copy(turn.reply)"
-                  ><Copy
-                /></a-button>
-                <a-button
-                  v-if="!controller && i === current.turns.length - 1"
-                  @click="send(turn.question, true)"
-                >
-                  {{ turn.state === "done" ? "重新生成" : "重试" }}
-                </a-button>
-              </div>
+              <Actions
+                v-if="
+                  turn.reply || (!controller && i === current.turns.length - 1)
+                "
+                class="actions"
+                :items="turnActions(turn, i)"
+              />
             </div>
           </div>
           <div :class="current ? 'footer' : 'welcome'">
@@ -298,9 +247,9 @@ async function send(question: string, retry = false) {
               @stop="controller?.abort()"
             />
             <div v-if="!current" class="examples">
-              <a-button v-for="q in examples" :key="q" @click="send(q)">{{
-                q
-              }}</a-button>
+              <a-button v-for="q in examples" :key="q" @click="send(q)">
+                {{ q }}
+              </a-button>
             </div>
           </div>
         </div>
@@ -317,59 +266,28 @@ async function send(question: string, retry = false) {
       "
       @cancel="deleting = ''"
     />
-    <a-modal
-      v-model:open="editing"
-      title="模型设置"
-      @ok="saveSettings"
-      ok-text="保存"
-      cancel-text="取消"
-    >
-      <div class="settingsFields">
-        <label
-          >接口协议<a-select
-            v-model:value="form.protocol"
-            :options="[
-              { value: 'openai', label: 'OpenAI 兼容' },
-              { value: 'anthropic', label: 'Anthropic 兼容' },
-            ]"
-            @change="changeProtocol"
-        /></label>
-        <label
-          >接口地址<a-input
-            v-model:value="form.baseUrl"
-            placeholder="https://api.example.com/v1"
-        /></label>
-        <label
-          >模型名称<a-input
-            v-model:value="form.model"
-            placeholder="输入服务商提供的模型名称"
-        /></label>
-        <label
-          >API Key<a-input
-            v-model:value="form.apiKey"
-            type="password"
-            placeholder="输入 API Key"
-        /></label>
-        <p>配置保存在当前浏览器，聊天请求由浏览器直接发送至接口服务商。</p>
-        <a-alert v-if="settingsError" type="error" :message="settingsError" />
-        <a-button v-if="settings" @click="clearSettings">清除配置</a-button>
-      </div>
-    </a-modal>
+    <ChatSettings
+      ref="settingsDialog"
+      v-model:settings="settings"
+      :color-theme="props.colorTheme"
+      @update:color-theme="emit('update:color-theme', $event)"
+    />
   </div>
 </template>
 
 <style scoped src="./chat/layout.css"></style>
 <style scoped>
-.settingsFields label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 16px 0;
-}
 .frame {
   --message-list-max-width: 840px;
   color: var(--dsw-alias-label-primary);
   font: 15px/1.6 var(--dsw-font-family);
+}
+.frame {
+  --dsw-static-neutral-bluish-00: var(--app-surface);
+  --dsw-static-neutral-bluish-1000: var(--app-text);
+  --dsw-static-neutral-bluish-600: var(--app-text-muted);
+  --dsw-alias-border-l1: var(--app-border);
+  --dsw-specific-bubble: var(--app-bubble);
 }
 .selected {
   background: var(--dsw-specific-sidebar-nav-item-hover);
@@ -427,8 +345,8 @@ async function send(question: string, retry = false) {
 }
 .examples button {
   font-size: 13px;
-  color: #535c70;
-  border: 1px solid #e6e8ef;
+  color: var(--app-text-muted);
+  border: 1px solid var(--app-border);
   border-radius: 20px;
   padding: 6px 12px;
 }
@@ -462,15 +380,26 @@ async function send(question: string, retry = false) {
   color: #646b79;
   font-size: 13px;
 }
-.notice {
-  text-align: center;
-}
 .bar {
   min-height: 69px;
-  border-bottom: 1px solid #eee8e5;
+  border-bottom: 1px solid var(--app-border);
   border-radius: 0;
   padding: 0 24px;
-  background: #fff;
+  background: var(--app-surface);
+}
+.bar :deep(.pageHeader) {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+}
+.bar.sidebarOpen :deep(.brand) {
+  display: none;
+}
+.bar.sidebarOpen :deep(nav button:first-of-type) {
+  margin-left: auto;
+}
+.bar :deep(nav) {
+  width: 100%;
 }
 .bar :deep(.chatNav) {
   width: 100%;
@@ -479,18 +408,18 @@ async function send(question: string, retry = false) {
   flex-wrap: nowrap;
 }
 .frame {
-  --dsw-static-blue-500: #e3442f;
-  --dsw-static-blue-450: #c63220;
-  --dsw-static-blue-50: #fff1ed;
-  --dsw-static-neutral-bluish-50: #f8f6f4;
-  --dsw-static-neutral-bluish-75: #f2e9e5;
+  --dsw-static-blue-500: var(--theme-color);
+  --dsw-static-blue-450: var(--theme-color);
+  --dsw-static-blue-50: var(--app-bubble);
+  --dsw-static-neutral-bluish-50: var(--app-sidebar);
+  --dsw-static-neutral-bluish-75: var(--app-hover);
 }
 .newChat {
-  color: #c63220;
-  background: #fff;
+  color: var(--theme-color);
+  background: var(--app-surface);
 }
 .history .selected {
-  color: #c63220;
+  color: var(--theme-color);
 }
 button {
   transition:
@@ -542,6 +471,10 @@ button {
   }
 }
 @media (max-width: 767px) {
+  .bar {
+    gap: 4px;
+    padding: 0 8px;
+  }
   .sider,
   .shade {
     position: absolute;
