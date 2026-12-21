@@ -74,7 +74,7 @@ async function testConnection() {
         headers,
         body: JSON.stringify({
           model: value.model,
-          max_tokens: 16,
+          max_tokens: 256,
           stream: false,
           messages: [{ role: "user", content: "Hi" }],
         }),
@@ -95,13 +95,20 @@ async function testConnection() {
       (typeof data?.error === "string" ? data.error : "");
     if (!response.ok || data?.error)
       throw new Error(apiError || `接口返回 HTTP ${response.status}`);
+    const message = data.choices?.[0]?.message;
     const content = anthropic
       ? data.content?.some(
           (part: { type: string; text?: string }) =>
             part.type === "text" && part.text?.trim(),
         )
-      : data.choices?.[0]?.message?.content?.trim();
-    if (!content || data.error) throw new Error("接口未返回有效回复");
+      : [message?.content, message?.reasoning_content].some(
+          (text) => typeof text === "string" && text.trim(),
+        );
+    if (!content) {
+      if (data.choices?.[0]?.finish_reason === "length")
+        throw new Error("模型输出达到长度限制，请重试或更换模型");
+      throw new Error("接口未返回有效回复");
+    }
     if (snapshot === JSON.stringify(normalizedSettings()))
       testedSettings.value = snapshot;
   } catch (error) {

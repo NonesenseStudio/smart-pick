@@ -18,9 +18,9 @@ export const searchProductToolSchema = z
       .max(100)
       .optional()
       .describe("商品名称关键词，例如小米、MacBook"),
-    categoryId: z.number().int().positive().optional(),
-    minPrice: z.number().nonnegative().optional(),
-    maxPrice: z.number().nonnegative().optional(),
+    categoryId: z.number().int().positive().optional().describe("商品分类ID"),
+    minPrice: z.number().nonnegative().optional().describe("商品最低价格"),
+    maxPrice: z.number().nonnegative().optional().describe("商品最高价格"),
   })
   .strict()
   .refine(

@@ -31,6 +31,7 @@ const tab = computed(() =>
 const agreementPage = computed(
   () => route.name === "terms" || route.name === "privacy",
 );
+const apiTestPage = computed(() => route.name === "api-test");
 function navigate(name: string) {
   void router.push(
     name === "商品" ? "/products" : name === "购物车" ? "/cart" : "/",
@@ -62,7 +63,10 @@ onMounted(() => void refresh());
         resolvedTheme === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
       token: { colorPrimary: '#d63d29', borderRadius: 10 },
     }"
-    ><a-layout v-if="agreementPage"
+    ><a-layout v-if="apiTestPage"
+      ><a-layout-content class="pageContent"
+        ><router-view /></a-layout-content></a-layout
+    ><a-layout v-else-if="agreementPage"
       ><a-layout-content class="pageContent"><router-view /></a-layout-content
     ></a-layout>
     <a-layout v-else>

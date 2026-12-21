@@ -3,6 +3,15 @@ import { createRouter, createWebHashHistory } from "vue-router";
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
+    ...(import.meta.env.DEV
+      ? [
+          {
+            path: "/test/api",
+            name: "api-test",
+            component: () => import("./views/test/api.vue"),
+          },
+        ]
+      : []),
     {
       path: "/",
       name: "chat",
