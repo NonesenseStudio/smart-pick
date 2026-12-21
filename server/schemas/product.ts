@@ -12,7 +12,12 @@ export const createProductSchema = z.object({
 
 export const searchProductToolSchema = z
   .object({
-    keyword: z.string().trim().max(100).optional(),
+    keyword: z
+      .string()
+      .trim()
+      .max(100)
+      .optional()
+      .describe("商品名称关键词，例如小米、MacBook"),
     categoryId: z.number().int().positive().optional(),
     minPrice: z.number().nonnegative().optional(),
     maxPrice: z.number().nonnegative().optional(),

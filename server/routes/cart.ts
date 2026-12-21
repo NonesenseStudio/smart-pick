@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { database } from "../db";
-import type { CartItem } from "../../shared/types";
+import { getCart, updateCart } from "../services/cart";
 import { fail, ok, type AppEnv } from "./shared";
 
 const app = new Hono<AppEnv>();
@@ -23,12 +23,8 @@ app.use("/api/cart", async (c, next) => {
 });
 
 app.get("/api/cart", async (c) => {
-  const rows = await c.env.DB.prepare(
-    "SELECT p.*, quantity FROM cart JOIN products p ON productId=p.id WHERE visitor=?",
-  )
-    .bind(c.get("visitor"))
-    .all<CartItem>();
-  return c.json(ok(rows.results));
+  const rows = await getCart(c.env.DB, c.get("visitor"));
+  return c.json(ok(rows));
 });
 
 app.put("/api/cart", async (c) => {
@@ -40,19 +36,13 @@ app.put("/api/cart", async (c) => {
     .safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json(fail("请检查商品和数量"), 400);
   const { productId, quantity } = parsed.data;
-  const visitor = c.get("visitor");
-  if (!quantity) {
-    await c.env.DB.prepare("DELETE FROM cart WHERE visitor=? AND productId=?")
-      .bind(visitor, productId)
-      .run();
-  } else {
-    const result = await c.env.DB.prepare(
-      "INSERT INTO cart SELECT ?, id, ? FROM products WHERE id=? AND stock>=? ON CONFLICT(visitor, productId) DO UPDATE SET quantity=excluded.quantity",
-    )
-      .bind(visitor, quantity, productId, quantity)
-      .run();
-    if (!result.meta.changes) return c.json(fail("商品不存在或库存不足"), 400);
-  }
+  const updated = await updateCart(
+    c.env.DB,
+    c.get("visitor"),
+    productId,
+    quantity,
+  );
+  if (!updated) return c.json(fail("商品不存在或库存不足"), 400);
   return c.json(ok(null));
 });
 

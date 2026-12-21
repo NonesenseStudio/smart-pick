@@ -1,8 +1,7 @@
 import { Hono } from "hono";
-import { and, eq, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createProductSchema } from "../schemas/product";
-import { categories, database, products } from "../db";
+import { categories } from "../db";
 import { fail, ok, type AppEnv } from "./shared";
 import {
   searchProducts,
@@ -12,30 +11,22 @@ import {
 
 const app = new Hono<AppEnv>();
 
-const querySchema = z.object({
-  keyword: z.string().trim().max(100).optional(),
-  categoryId: z.coerce.number().int().positive().optional(),
-  minPrice: z.coerce.number().nonnegative().optional(),
-  maxPrice: z.coerce.number().nonnegative().optional(),
-});
+const querySchema = z
+  .object({
+    keyword: z.string().trim().max(100).optional(),
+    categoryId: z.coerce.number().int().positive().optional(),
+    minPrice: z.coerce.number().nonnegative().optional(),
+    maxPrice: z.coerce.number().nonnegative().optional(),
+  })
+  .refine(
+    ({ minPrice, maxPrice }) =>
+      minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice,
+  );
 
 app.get("/api/products", async (c) => {
   const query = querySchema.safeParse(c.req.query());
   if (!query.success) return c.json(fail("请检查分类和价格"), 400);
-  const { categoryId, maxPrice, keyword } = query.data;
-  const db = await database(c.env.DB);
-  const rows = await db
-    .select()
-    .from(products)
-    .where(
-      and(
-        categoryId ? eq(products.categoryId, categoryId) : undefined,
-        maxPrice !== undefined ? lte(products.price, maxPrice) : undefined,
-        keyword
-          ? sql`instr(lower(${products.name}), lower(${keyword})) > 0`
-          : undefined,
-      ),
-    );
+  const rows = await searchProducts(c.env.DB, query.data);
   return c.json(ok(rows));
 });
 
@@ -59,8 +50,7 @@ app.post("/api/products", async (c) => {
   if (!parsed.success) return c.json(fail("商品参数不合法"), 400);
   if (!categories.some((item) => item.id === parsed.data.categoryId))
     return c.json(fail("分类不存在"), 400);
-  const db = await database(c.env.DB);
-  const [product] = await db.insert(products).values(parsed.data).returning();
+  const product = await createProduct(c.env.DB, parsed.data);
   return c.json(ok(product), 201);
 });
 
