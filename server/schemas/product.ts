@@ -9,3 +9,17 @@ export const createProductSchema = z.object({
 
   stock: z.number().int().nonnegative(),
 });
+
+export const searchProductToolSchema = z
+  .object({
+    keyword: z.string().trim().max(100).optional(),
+    categoryId: z.number().int().positive().optional(),
+    minPrice: z.number().nonnegative().optional(),
+    maxPrice: z.number().nonnegative().optional(),
+  })
+  .strict()
+  .refine(
+    ({ minPrice, maxPrice }) =>
+      minPrice === undefined || maxPrice === undefined || minPrice <= maxPrice,
+    { message: "最低价格不能大于最高价格" },
+  );
