@@ -17,6 +17,7 @@ import enUS from "antdv-next/locale/en_US";
 import { useI18n } from "vue-i18n";
 import PageHeader from "./components/PageHeader.vue";
 import MobileTabBar from "./components/MobileTabBar.vue";
+import AgentChatModal from "./components/AgentChatModal.vue";
 
 const { locale } = useI18n();
 const route = useRoute();
@@ -63,12 +64,14 @@ onMounted(() => void refresh());
         resolvedTheme === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
       token: { colorPrimary: '#d63d29', borderRadius: 10 },
     }"
-    ><a-layout v-if="apiTestPage"
-      ><a-layout-content class="pageContent"
-        ><router-view /></a-layout-content></a-layout
-    ><a-layout v-else-if="agreementPage"
-      ><a-layout-content class="pageContent"><router-view /></a-layout-content
-    ></a-layout>
+  >
+    <AgentChatModal />
+    <a-layout v-if="apiTestPage">
+      <a-layout-content class="pageContent"> <router-view /></a-layout-content>
+    </a-layout>
+    <a-layout v-else-if="agreementPage">
+      <a-layout-content class="pageContent"><router-view /></a-layout-content>
+    </a-layout>
     <a-layout v-else>
       <PageHeader
         v-if="tab !== '选购助手'"
@@ -96,15 +99,16 @@ onMounted(() => void refresh());
               : states.cart.error
           "
           show-icon
-          ><template #action
-            ><a-button @click="refresh()">{{
-              $t("reload")
-            }}</a-button></template
-          ></a-alert
         >
+          <template #action>
+            <a-button @click="refresh()">
+              {{ $t("reload") }}
+            </a-button></template
+          >
+        </a-alert>
         <router-view v-slot="{ Component }">
-          <keep-alive include="Chat"
-            ><component
+          <keep-alive include="Chat">
+            <component
               :is="Component"
               :ai="health?.ai"
               :color-theme="colorTheme"
@@ -129,13 +133,13 @@ onMounted(() => void refresh());
               :total="total"
               @refresh="refresh()"
               @update-cart="update"
-              ><PageHeader
-                :tab="tab"
-                :count="count"
-                @change="navigate" /></component
-          ></keep-alive>
+            >
+              <PageHeader :tab="tab" :count="count" @change="navigate" />
+            </component>
+          </keep-alive>
         </router-view>
       </a-layout-content>
-      <MobileTabBar :tab="tab" :count="count" @change="navigate" /> </a-layout
-  ></config-provider>
+      <MobileTabBar :tab="tab" :count="count" @change="navigate" />
+    </a-layout>
+  </config-provider>
 </template>

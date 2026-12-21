@@ -2,7 +2,7 @@
 
 import { Hono } from "hono";
 import { z } from "zod";
-import { requestAgentTurn } from "./agent";
+import { runShoppingAgent } from "./agent";
 import routes from "./routes";
 import { fail, ok, type AppEnv } from "./routes/shared";
 
@@ -30,7 +30,18 @@ app.onError((error, c) => {
 if (import.meta.env.DEV) {
   app.post("/api/agent/test", async (c) => {
     const parsed = z
-      .object({ message: z.string().trim().min(1).max(500) })
+      .object({
+        message: z.string().trim().min(1).max(500),
+        history: z
+          .array(
+            z.object({
+              role: z.enum(["user", "assistant"]),
+              content: z.string().trim().min(1).max(4000),
+            }),
+          )
+          .max(20)
+          .default([]),
+      })
       .safeParse(await c.req.json().catch(() => null));
 
     if (!parsed.success) {
@@ -38,10 +49,12 @@ if (import.meta.env.DEV) {
     }
 
     try {
-      const result = await requestAgentTurn(
+      const result = await runShoppingAgent(
         c.env,
+        c.env.DB,
         parsed.data.message,
         c.req.raw.signal,
+        parsed.data.history,
       );
       return c.json(ok(result));
     } catch (error) {
