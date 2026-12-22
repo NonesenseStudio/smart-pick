@@ -206,6 +206,7 @@ html:has(.shopLayout) {
   margin: 0;
   padding-inline: var(--shop-gutter);
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--shop-rule) transparent;

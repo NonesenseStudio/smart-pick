@@ -6,6 +6,7 @@ import {
   Select as ASelect,
   Modal as AModal,
   Alert as AAlert,
+  message,
 } from "antdv-next";
 import {
   FileTextOutlined,
@@ -30,7 +31,6 @@ const settings = defineModel<ApiSettings | null>("settings", {
 });
 const editing = ref(false);
 const form = ref<ApiSettings>({ ...defaultSettings });
-const settingsError = ref("");
 const testing = ref(false);
 const testedSettings = ref("");
 const models = ref<string[]>([]);
@@ -49,6 +49,7 @@ watch(
 );
 async function loadModels() {
   const value = normalizedSettings();
+  if (!value.baseUrl || !value.apiKey || modelsLoading.value) return;
   const requestId = ++modelsRequest;
   modelsError.value = "";
   modelsLoading.value = true;
@@ -114,7 +115,6 @@ async function testConnection() {
   const value = normalizedSettings();
   const snapshot = JSON.stringify(value);
   testedSettings.value = "";
-  settingsError.value = "";
   testing.value = true;
   try {
     const url = new URL(value.baseUrl);
@@ -164,13 +164,13 @@ async function testConnection() {
       (typeof data?.error === "string" ? data.error : "");
     if (!response.ok || data?.error)
       throw new Error(apiError || `接口返回 HTTP ${response.status}`);
-    const message = data.choices?.[0]?.message;
+    const reply = data.choices?.[0]?.message;
     const content = anthropic
       ? data.content?.some(
           (part: { type: string; text?: string }) =>
             part.type === "text" && part.text?.trim(),
         )
-      : [message?.content, message?.reasoning_content].some(
+      : [reply?.content, reply?.reasoning_content].some(
           (text) => typeof text === "string" && text.trim(),
         );
     if (!content) {
@@ -178,17 +178,20 @@ async function testConnection() {
         throw new Error("模型输出达到长度限制，请重试或更换模型");
       throw new Error("接口未返回有效回复");
     }
-    if (snapshot === JSON.stringify(normalizedSettings()))
+    if (snapshot === JSON.stringify(normalizedSettings())) {
       testedSettings.value = snapshot;
+      message.success("连接测试成功");
+    }
   } catch (error) {
-    settingsError.value = `连接测试失败：${error instanceof Error ? error.message : "未知错误"}`;
+    message.error(
+      `连接测试失败：${error instanceof Error ? error.message : "未知错误"}`,
+    );
   } finally {
     testing.value = false;
   }
 }
 function editSettings() {
   form.value = { ...(settings.value || defaultSettings) };
-  settingsError.value = "";
   testedSettings.value = "";
   settingsTab.value = "basic";
   editing.value = true;
@@ -203,7 +206,7 @@ function changeProtocol() {
 function saveSettings() {
   const value = normalizedSettings();
   if (testing.value || testedSettings.value !== JSON.stringify(value)) {
-    settingsError.value = "请先测试当前配置，连接成功后才能保存";
+    message.error("请先测试当前配置，连接成功后才能保存");
     return;
   }
   try {
@@ -221,8 +224,7 @@ function saveSettings() {
     settings.value = value;
     editing.value = false;
   } catch {
-    settingsError.value =
-      "请填写有效的接口地址和模型名称，并检查浏览器存储是否可用";
+    message.error("请填写有效的接口地址和模型名称，并检查浏览器存储是否可用");
   }
 }
 function clearSettings() {
@@ -231,7 +233,7 @@ function clearSettings() {
     settings.value = null;
     editing.value = false;
   } catch {
-    settingsError.value = "无法清除配置，请检查浏览器存储";
+    message.error("无法清除配置，请检查浏览器存储");
   }
 }
 
@@ -363,7 +365,7 @@ defineExpose({ editSettings });
           </label>
           <label>
             模型名称
-            <div style="width: 100%">
+            <div class="modelControls">
               <a-select
                 v-model:value="form.model"
                 show-search
@@ -377,12 +379,13 @@ defineExpose({ editSettings });
                   ].map((id) => ({ value: id, label: id }))
                 "
                 placeholder="请选择模型"
-                style="width: 80%"
+                class="modelSelect"
               />
               <a-button
-                :loading="modelsLoading"
+                :disabled="
+                  modelsLoading || !form.baseUrl.trim() || !form.apiKey.trim()
+                "
                 @click="loadModels"
-                style="width: 20%"
               >
                 获取模型列表
               </a-button>
@@ -393,15 +396,6 @@ defineExpose({ editSettings });
             配置保存在当前浏览器，聊天请求由浏览器直接发送至接口服务商。连接测试会发送一条简短消息，可能消耗
             token 并产生费用。
           </p>
-          <a-alert
-            v-if="
-              testedSettings &&
-              testedSettings === JSON.stringify(normalizedSettings())
-            "
-            type="success"
-            message="连接测试成功"
-          />
-          <a-alert v-if="settingsError" type="error" :message="settingsError" />
           <div class="settingsActions">
             <a-button v-if="settings" @click="clearSettings">清除配置</a-button>
             <a-button :loading="testing" @click="testConnection">
@@ -487,6 +481,17 @@ defineExpose({ editSettings });
   gap: 16px;
   padding: 12px 0;
   border-bottom: 1px solid var(--app-border);
+}
+.modelControls {
+  display: flex;
+  gap: 8px;
+}
+.modelSelect {
+  flex: 1;
+  min-width: 0;
+}
+.modelControls > button {
+  flex: none;
 }
 .settingsActions {
   display: flex;
