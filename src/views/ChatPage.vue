@@ -10,6 +10,7 @@ const emit = defineEmits<{ "update:color-theme": [value: ColorTheme] }>();
     :ai="ai"
     :color-theme="colorTheme"
     @update:color-theme="emit('update:color-theme', $event)"
-    ><slot
-  /></Chat>
+  >
+    <slot />
+  </Chat>
 </template>

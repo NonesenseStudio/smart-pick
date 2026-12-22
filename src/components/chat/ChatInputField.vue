@@ -22,7 +22,11 @@ function submit(value: string) {
       @change="draft = $event.slice(0, 500)"
       @submit="submit"
       @cancel="emit('stop')"
-    />
+    >
+      <template #footer>
+        <slot name="footer" />
+      </template>
+    </Sender>
     <small v-if="ai === false">{{ $t("localFilter") }}</small>
   </div>
 </template>

@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, ref } from "vue";
 import { storeToRefs } from "pinia";
-import { Button as AButton, Modal as AModal } from "antdv-next";
+import {
+  Button as AButton,
+  Modal as AModal,
+  Dropdown as ADropdown,
+} from "antdv-next";
 import { Bubble, Conversations, Actions } from "@antdv-next/x";
 import type { ConversationItemType, ItemType } from "@antdv-next/x";
-import { ReloadOutlined } from "@antdv-next/icons";
+import { DownOutlined, ReloadOutlined } from "@antdv-next/icons";
 import { chat } from "../api/chat";
+import { getProducts } from "../api/product";
 import { assistant } from "../api/assistant";
 import { useConversations, type Turn } from "../stores/conversations";
 import { useShopStore } from "../stores/shop";
@@ -31,6 +36,23 @@ const shop = useShopStore();
 const preferencesOpen = ref(false);
 const demo = ref(false);
 const directModel = ref(false);
+const chatMode = computed({
+  get: () =>
+    demo.value
+      ? "demo"
+      : settings.value && directModel.value
+        ? "direct"
+        : "default",
+  set: (value: string) => {
+    demo.value = value === "demo";
+    directModel.value = value === "direct";
+  },
+});
+const chatModeOptions = computed(() => [
+  { key: "default", label: "默认模式" },
+  { key: "demo", label: "本地演示" },
+  ...(settings.value ? [{ key: "direct", label: "模型直连" }] : []),
+]);
 const cartCount = computed(() => shop.count);
 const list = ref<HTMLDivElement>();
 const mobile = matchMedia("(max-width: 767px)");
@@ -149,6 +171,22 @@ async function send(question: string, retry = false) {
       if (follow) scroll();
     }
     if (!turn.reply.trim()) throw new Error("回复为空，请重试");
+    if (settings.value && directModel.value && !demo.value) {
+      try {
+        const products = await getProducts();
+        request.signal.throwIfAborted();
+        const matches = products.filter((product) =>
+          turn.reply.includes(product.name),
+        );
+        if (matches.length)
+          (turn.attachments ??= []).push({
+            type: "products",
+            products: matches.map((product) => ({ ...product, specs: {} })),
+          });
+      } catch (error) {
+        if (request.signal.aborted) throw error;
+      }
+    }
     turn.state = "done";
   } catch (reason) {
     turn.state = request.signal.aborted ? "stopped" : "error";
@@ -170,20 +208,21 @@ async function* textEvents(
 
 <template>
   <div class="frame" @keydown.esc="open = false">
-    <Transition name="fade"
-      ><div v-if="open" class="shade" @click="open = false"></div
-    ></Transition>
-    <Transition name="sidebar"
-      ><aside v-if="open" class="sider">
+    <Transition name="fade">
+      <div v-if="open" class="shade" @click="open = false"></div>
+    </Transition>
+    <Transition name="sidebar">
+      <aside v-if="open" class="sider">
         <div class="top">
           <BrandLogo />
-          <a-button type="text" aria-label="收起侧栏" @click="open = false"
-            ><Panel
-          /></a-button>
+          <a-button type="text" aria-label="收起侧栏" @click="open = false">
+            <Panel />
+          </a-button>
         </div>
-        <a-button class="newChat" @click="select('')"
-          ><Plus />开启新对话</a-button
-        >
+        <a-button class="newChat" @click="select('')">
+          <Plus />
+          开启新对话
+        </a-button>
         <Conversations
           class="history"
           :items="
@@ -196,9 +235,9 @@ async function* textEvents(
           :menu="conversationMenu"
           @active-change="select"
         />
-        <RouterLink class="sidebarLink" to="/assistant/activity"
-          >查询记录</RouterLink
-        >
+        <RouterLink class="sidebarLink" to="/assistant/activity">
+          查询记录
+        </RouterLink>
         <button
           class="sidebarLink"
           type="button"
@@ -210,10 +249,11 @@ async function* textEvents(
           type="text"
           class="settingsButton"
           @click="settingsDialog?.editSettings()"
-          >{{ $t("settings") }}</a-button
         >
-      </aside></Transition
-    >
+          {{ $t("settings") }}
+        </a-button>
+      </aside>
+    </Transition>
     <div class="main">
       <div class="bar" :class="{ sidebarOpen: open }">
         <a-button
@@ -221,8 +261,9 @@ async function* textEvents(
           type="text"
           aria-label="展开侧栏"
           @click="open = true"
-          ><Panel
-        /></a-button>
+        >
+          <Panel />
+        </a-button>
         <slot />
       </div>
       <div class="content">
@@ -244,15 +285,15 @@ async function* textEvents(
                   :result="result"
                 />
               </template>
-              <span v-if="turn.state === 'pending' && !turn.reply"
-                >{{
+              <span v-if="turn.state === 'pending' && !turn.reply">
+                {{
                   turn.traces?.find((trace) => trace.state === "running")
                     ?.name || "正在处理选购需求"
                 }}…</span
               >
-              <span v-if="turn.state === 'error'" role="alert">{{
-                turn.error || "回复失败，请重试"
-              }}</span>
+              <span v-if="turn.state === 'error'" role="alert">
+                {{ turn.error || "回复失败，请重试" }}
+              </span>
               <span v-if="turn.state === 'stopped'">已停止生成</span>
               <Actions
                 v-if="
@@ -273,28 +314,35 @@ async function* textEvents(
               :ai="!!settings || props.ai"
               @send="send"
               @stop="controller?.abort()"
-            />
-            <div class="chatControls">
-              <label v-if="settings || props.ai"
-                ><input
-                  v-model="demo"
-                  type="checkbox"
-                  :disabled="!!controller"
-                />
-                使用本地演示</label
-              >
-              <label v-if="settings && !demo"
-                ><input
-                  v-model="directModel"
-                  type="checkbox"
-                  :disabled="!!controller"
-                />
-                使用浏览器直连模型（仅文本对话）</label
-              >
-              <RouterLink to="/cart"
-                >购物车{{ cartCount ? `（${cartCount} 件）` : "" }}</RouterLink
-              >
-            </div>
+            >
+              <template #footer>
+                <div class="chatControls">
+                  <a-dropdown
+                    v-if="settings || props.ai"
+                    :disabled="!!controller"
+                    :trigger="['click']"
+                    :menu="{
+                      items: chatModeOptions,
+                      selectable: true,
+                      selectedKeys: [chatMode],
+                      onClick: ({ key }) => (chatMode = String(key)),
+                    }"
+                  >
+                    <a-button :disabled="!!controller" aria-label="对话模式">
+                      {{
+                        chatModeOptions.find(
+                          (option) => option.key === chatMode,
+                        )?.label
+                      }}
+                      <DownOutlined />
+                    </a-button>
+                  </a-dropdown>
+                  <RouterLink to="/cart">
+                    购物车{{ cartCount ? `（${cartCount} 件）` : "" }}
+                  </RouterLink>
+                </div>
+              </template>
+            </ChatInputField>
             <div v-if="!current" class="examples">
               <a-button v-for="q in examples" :key="q" @click="send(q)">
                 {{ q }}
@@ -442,7 +490,6 @@ async function* textEvents(
   flex-wrap: wrap;
   gap: 8px 14px;
   justify-content: flex-start;
-  margin-top: 7px;
   width: 100%;
 }
 .chatControls a {

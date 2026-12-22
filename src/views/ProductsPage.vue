@@ -215,18 +215,18 @@ function clearFilters() {
                   />
                   对比
                 </label>
-                <span v-if="quantity(p.id)" class="cartQuantity"
-                  >已加购 {{ quantity(p.id) }} 件</span
-                >
+                <span v-if="quantity(p.id)" class="cartQuantity">
+                  已加购 {{ quantity(p.id) }} 件
+                </span>
               </div>
             </div>
           </li>
         </ul>
         <div v-else-if="!productError" class="catalogState">
           <a-empty description="暂无符合条件的商品">
-            <a-button v-if="keyword || category" @click="clearFilters"
-              >清除筛选</a-button
-            >
+            <a-button v-if="keyword || category" @click="clearFilters">
+              清除筛选
+            </a-button>
           </a-empty>
         </div>
       </div>

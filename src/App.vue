@@ -116,8 +116,8 @@ onMounted(() => void refresh());
           <template #action>
             <a-button @click="refresh()">
               {{ $t("reload") }}
-            </a-button></template
-          >
+            </a-button>
+          </template>
         </a-alert>
         <router-view v-slot="{ Component }">
           <keep-alive include="ChatPage">

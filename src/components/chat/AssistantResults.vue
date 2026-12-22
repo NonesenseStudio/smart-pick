@@ -5,6 +5,8 @@ import type { AssistantAttachment, Preferences } from "../../../shared/types";
 import { request } from "../../api/request";
 import { useShopStore } from "../../stores/shop";
 import ProductCompareModal from "../ProductCompareModal.vue";
+import ProductArtwork from "../ProductArtwork.vue";
+import { formatPrice } from "../../formatPrice";
 
 const props = defineProps<{ result: AssistantAttachment }>();
 const shop = useShopStore();
@@ -67,11 +69,22 @@ async function save() {
       </p>
       <ul class="products">
         <li v-for="p in result.products" :key="p.id">
-          <RouterLink :to="`/products/${p.id}`">{{ p.name }}</RouterLink>
-          <span
-            >¥{{ p.price }} ·
-            {{ "quantity" in p ? `${p.quantity} 件` : `库存 ${p.stock}` }}</span
-          >
+          <RouterLink class="productLink" :to="`/products/${p.id}`">
+            <ProductArtwork :category-id="p.categoryId" />
+            <div class="productBody">
+              <strong class="productName">{{ p.name }}</strong>
+              <div class="productPrice">
+                <strong>{{ formatPrice(p.price) }}</strong>
+                <span>{{
+                  "quantity" in p
+                    ? `${p.quantity} 件`
+                    : p.stock > 0
+                      ? `库存 ${p.stock} 件`
+                      : "暂时缺货"
+                }}</span>
+              </div>
+            </div>
+          </RouterLink>
         </li>
       </ul>
       <a-button
@@ -111,24 +124,43 @@ async function save() {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
 }
 .products li {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 14px;
-  padding: 8px 12px;
+  overflow: hidden;
   border: 1px solid var(--app-border);
   border-radius: 8px;
 }
-.products span {
-  color: var(--app-text-muted);
-}
-a {
+.productLink {
+  display: block;
+  height: 100%;
   color: inherit;
+  text-decoration: none;
+}
+.productLink:hover .productName {
   text-decoration: underline;
-  text-underline-offset: 3px;
+}
+.productBody {
+  padding: 12px;
+}
+.productName {
+  display: block;
+  margin-bottom: 10px;
+}
+.productPrice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.productPrice strong {
+  color: #c44732;
+}
+.productPrice span {
+  color: var(--app-text-muted);
+  font-size: 12px;
 }
 .sum {
   font-weight: 600;
