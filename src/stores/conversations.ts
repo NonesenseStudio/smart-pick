@@ -9,6 +9,7 @@ export type Turn = {
   reply: string;
   state: "pending" | "done" | "error" | "stopped";
   mode?: "ai" | "demo";
+  requestId?: string;
   attachments?: AssistantAttachment[];
   traces?: Trace[];
   usage?: Usage;

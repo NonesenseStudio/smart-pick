@@ -10,6 +10,7 @@ export async function searchProducts(
   {
     keyword,
     categoryId,
+    brand,
     minPrice,
     maxPrice,
   }: z.infer<typeof searchProductToolSchema>,
@@ -27,6 +28,9 @@ export async function searchProducts(
           : undefined,
         categoryId !== undefined
           ? eq(products.categoryId, categoryId)
+          : undefined,
+        brand
+          ? sql`EXISTS (SELECT 1 FROM product_details d WHERE d.productId = ${products.id} AND lower(d.brand) = lower(${brand}))`
           : undefined,
         minPrice !== undefined ? gte(products.price, minPrice) : undefined,
         maxPrice !== undefined ? lte(products.price, maxPrice) : undefined,

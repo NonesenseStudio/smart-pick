@@ -71,6 +71,7 @@ export type AssistantAttachment =
 
 export type AssistantEvent =
   | AssistantAttachment
+  | { type: "request"; id: string }
   | { type: "text"; text: string }
   | { type: "clear_text" }
   | { type: "mode"; mode: "ai" | "demo" }

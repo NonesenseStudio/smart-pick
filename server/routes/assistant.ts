@@ -57,6 +57,7 @@ app.post("/api/assistant", visitorSession, boundedBody, async (c) => {
           );
       };
       try {
+        emit({ type: "request", id: c.get("requestId") });
         const { messages, previousIds, demo } = input.data;
         await runShoppingAgent(
           c.env,

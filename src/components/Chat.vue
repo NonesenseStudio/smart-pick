@@ -30,6 +30,7 @@ const { sessions, active, current, storageError } = storeToRefs(conversations);
 const shop = useShopStore();
 const preferencesOpen = ref(false);
 const demo = ref(false);
+const directModel = ref(false);
 const cartCount = computed(() => shop.count);
 const list = ref<HTMLDivElement>();
 const mobile = matchMedia("(max-width: 767px)");
@@ -120,14 +121,15 @@ async function send(question: string, retry = false) {
     request.signal.throwIfAborted();
     const history = [...messages, { role: "user" as const, content: question }];
     const stream =
-      settings.value && !demo.value
+      settings.value && directModel.value && !demo.value
         ? textEvents(chat(history, request.signal, settings.value))
         : assistant(history, previousIds, request.signal, demo.value);
     for await (const part of stream) {
       const el = list.value;
       const follow =
         !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      if (part.type === "text") turn.reply += part.text;
+      if (part.type === "request") turn.requestId = part.id;
+      else if (part.type === "text") turn.reply += part.text;
       else if (part.type === "clear_text") turn.reply = "";
       else if (part.type === "trace") {
         turn.traces ??= [];
@@ -281,7 +283,14 @@ async function* textEvents(
                 />
                 使用本地演示</label
               >
-              <span v-if="settings && !demo">自定义模型 · 文本对话</span>
+              <label v-if="settings && !demo"
+                ><input
+                  v-model="directModel"
+                  type="checkbox"
+                  :disabled="!!controller"
+                />
+                使用浏览器直连模型（仅文本对话）</label
+              >
               <RouterLink to="/cart"
                 >购物车{{ cartCount ? `（${cartCount} 件）` : "" }}</RouterLink
               >

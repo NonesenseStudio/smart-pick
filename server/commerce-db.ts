@@ -6,6 +6,7 @@ const ready = new WeakMap<D1Database, Promise<unknown>>();
 
 export async function commerceDatabase(db: D1Database) {
   await database(db);
+  if (!import.meta.env.DEV) return db;
   let initial = ready.get(db);
   if (!initial) {
     // Keep first-run compatibility for local sandboxes and existing visitors.

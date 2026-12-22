@@ -23,6 +23,7 @@ const activity = computed(() =>
     <p v-if="!activity.length">发送选购问题后，可在这里查看查询过程。</p>
     <details v-for="turn in activity" :key="turn.key">
       <summary>{{ turn.question }}</summary>
+      <p v-if="turn.requestId">请求编号：{{ turn.requestId }}</p>
       <p v-if="turn.usage">
         {{ turn.mode === "demo" ? "本地演示 · " : "" }}
         模型与向量请求 {{ turn.usage.calls }} 次 · 用时

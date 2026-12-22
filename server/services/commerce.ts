@@ -91,7 +91,9 @@ export async function addCartItems(
       .prepare("SELECT items FROM cart_additions WHERE visitor = ? AND id = ?")
       .bind(visitor, id),
   ]);
-  return (insert.results[0] ?? existing.results[0])?.items === payload;
+  if (insert.results[0]?.items === payload) return "added" as const;
+  if (existing.results[0]?.items === payload) return "replayed" as const;
+  return "conflict" as const;
 }
 
 type CheckoutItem = PurchaseItem & { price: number };

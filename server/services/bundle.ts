@@ -1,5 +1,5 @@
 import type { ProductDetail } from "../../shared/types";
-import { cents } from "./commerce";
+const cents = (price: number) => Math.round(price * 100);
 
 export function planBundle(
   products: ProductDetail[],
@@ -14,8 +14,7 @@ export function planBundle(
   for (const category of categories) {
     const choices = products
       .filter((p) => p.categoryId === category && p.stock > 0)
-      .sort((a, b) => a.price - b.price || a.id - b.id)
-      .slice(0, 8);
+      .sort((a, b) => a.price - b.price || a.id - b.id);
     const next = new Map<number, (typeof states)[number]>();
     for (const state of states) {
       for (const product of choices) {

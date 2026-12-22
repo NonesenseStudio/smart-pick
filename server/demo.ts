@@ -13,6 +13,15 @@ const budgetFrom = (text: string) => {
   return amount ? Number(amount[1]) : undefined;
 };
 
+export function wantsCartAddition(text: string) {
+  return (
+    /加入|加购|加到购物车|帮我加/.test(text) &&
+    !/(?:不要|别|不必|无需|不想|不能|取消|暂不|先不|不需要).{0,20}(?:加入|加购|加到|帮我加)/.test(
+      text,
+    )
+  );
+}
+
 export function preferenceFrom(text: string) {
   const inferredBudget = budgetFrom(text);
   const budget =
@@ -93,7 +102,7 @@ export async function demoReply(
       ? numberedIds
       : previousIds;
 
-  if (/加入|加购|加到购物车|帮我加/.test(question)) {
+  if (wantsCartAddition(question)) {
     const ids =
       /全部|整套|组合/.test(question) || namedIds.length || numberedIds.length
         ? referenced.slice(0, 6)
@@ -175,14 +184,20 @@ export async function demoReply(
   const firstBudget = fallback
     ? budgetFrom(question.split(/如果没有|没有就|否则/)[0])
     : budget;
+  const strictBrand = /只考虑|只要|仅考虑|仅限|只选/.test(question)
+    ? preferenceFrom(question).brand
+    : undefined;
+  const brandFilter = strictBrand === "苹果" ? "Apple" : strictBrand;
   let matches = await run("search_products", {
     categoryId: category?.id,
     maxPrice: firstBudget,
+    brand: brandFilter,
   });
   if (Array.isArray(matches) && !matches.length && fallback) {
     matches = await run("search_products", {
       categoryId: category?.id,
       maxPrice: Number(fallback[1]),
+      brand: brandFilter,
     });
   }
   if (!Array.isArray(matches)) return "商品查询失败，请调整条件后重试。";

@@ -2,7 +2,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import type { AssistantEvent, ChatMessage } from "../shared/types";
 import type { ChatEnv } from "./chat";
 import { commerceDatabase } from "./commerce-db";
-import { demoReply, preferenceFrom } from "./demo";
+import { demoReply, preferenceFrom, wantsCartAddition } from "./demo";
 import { agentProvider, requestAgentTurn, type Exchange } from "./model";
 import { getPreferences } from "./services/commerce";
 import { AssistantQuotaError, reserveUsage } from "./services/usage";
@@ -23,7 +23,6 @@ export async function runShoppingAgent(
   let inputTokens = 0;
   let outputTokens = 0;
   let reportedTurns = 0;
-  let streamed = false;
   await commerceDatabase(db);
   const preferences = await getPreferences(db, visitor);
   const provider = demo ? undefined : agentProvider(env);
@@ -41,6 +40,7 @@ export async function runShoppingAgent(
         emit({ type: "mode", mode: "ai" });
         const exchanges: Exchange[] = [];
         const ids = new Set<string>();
+        let grounded = false;
         const run = toolRunner(context, signal, emit);
         const system = [
           "你是 SmartPick 数码导购。用简洁中文和 Markdown 回答。商品、价格、库存及售后政策必须以工具返回为依据。",
@@ -61,10 +61,7 @@ export async function runShoppingAgent(
             exchanges,
             allowTools,
             signal,
-            (text) => {
-              streamed = true;
-              emit({ type: "text", text });
-            },
+            () => {},
           );
           signal.throwIfAborted();
           if (turn.usage) {
@@ -72,20 +69,29 @@ export async function runShoppingAgent(
             outputTokens += turn.usage.output;
             reportedTurns++;
           }
-          if (!turn.calls.length && turn.text) return turn.text;
+          if (!turn.calls.length && turn.text && grounded) return turn.text;
+          if (!turn.calls.length && turn.text)
+            throw new Error("回答缺少工具依据");
           if (!allowTools || !turn.calls.length)
             throw new Error("模型未返回完整回答");
-          if (streamed) {
-            emit({ type: "clear_text" });
-            streamed = false;
-          }
           for (const call of turn.calls) {
             if (ids.has(call.id)) throw new Error("模型返回重复的工具调用 ID");
             ids.add(call.id);
           }
           const results = [];
-          for (const call of turn.calls)
-            results.push(await run(call.name, call.input, call.id));
+          for (const call of turn.calls) {
+            const result =
+              call.name === "propose_cart" &&
+              !wantsCartAddition(history.at(-1)!.content)
+                ? { error: "用户没有明确要求加购" }
+                : await run(call.name, call.input, call.id);
+            results.push(result);
+            if (
+              result !== null &&
+              !(typeof result === "object" && "error" in result)
+            )
+              grounded = true;
+          }
           exchanges.push({ turn, results });
         }
       } catch (error) {
@@ -100,7 +106,6 @@ export async function runShoppingAgent(
       }
     }
     emit({ type: "mode", mode: "demo" });
-    streamed = false;
     return demoReply(
       db,
       history,
@@ -112,7 +117,7 @@ export async function runShoppingAgent(
 
   const text = await finish();
   signal.throwIfAborted();
-  if (!streamed) emit({ type: "text", text });
+  emit({ type: "text", text });
   const patch = preferenceFrom(history.at(-1)!.content);
   if (Object.values(patch).some((value) => value !== undefined)) {
     emit({ type: "preferences", preferences: patch });

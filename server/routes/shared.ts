@@ -3,7 +3,7 @@ import type { ChatEnv } from "../chat";
 
 export type AppEnv = {
   Bindings: ChatEnv & { DB: D1Database };
-  Variables: { visitor: string };
+  Variables: { visitor: string; requestId: string };
 };
 
 export const ok = <T>(data: T) => ({ code: 200, message: "成功", data });

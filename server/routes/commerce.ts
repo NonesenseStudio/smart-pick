@@ -32,7 +32,17 @@ app.post("/api/cart/add", visitorSession, boundedBody, async (c) => {
   if (!input.success) return c.json(fail("请检查加购数量"), 400);
   const { id, items } = input.data;
   const visitor = c.get("visitor");
-  if (!(await addCartItems(c.env.DB, visitor, id, items))) {
+  const result = await addCartItems(c.env.DB, visitor, id, items);
+  if (result === "replayed") {
+    return c.json(
+      fail(
+        "这份加购清单已处理，请查看当前购物车；如需再次加购，请重新生成清单",
+        409,
+      ),
+      409,
+    );
+  }
+  if (result === "conflict") {
     return c.json(fail("库存不足或商品已变更，请重新核对购物车", 409), 409);
   }
   return c.json(ok(await getCart(c.env.DB, visitor)));

@@ -8,11 +8,15 @@ const app = new Hono<AppEnv>();
 
 app.use("/api/*", async (c, next) => {
   const started = Date.now();
+  const requestId = crypto.randomUUID();
+  c.set("requestId", requestId);
+  c.header("X-Request-Id", requestId);
   try {
     await next();
   } finally {
     console.log(
       c.req.method,
+      requestId,
       new URL(c.req.url).pathname,
       c.res.status,
       Date.now() - started + "ms",

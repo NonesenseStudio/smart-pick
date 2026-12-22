@@ -41,6 +41,7 @@ export const cart = sqliteTable(
 // 教学环境首次请求时初始化，每个 Worker 实例只执行一次。
 const ready = new WeakMap<D1Database, Promise<unknown>>();
 export async function database(db: D1Database) {
+  if (!import.meta.env.DEV) return drizzle(db);
   let initialization = ready.get(db);
   if (!initialization) {
     initialization = db
