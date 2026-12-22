@@ -52,6 +52,8 @@ ANTHROPIC_API_KEY=填写本机密钥
 
 兼容接口地址应含服务商要求的版本路径。OpenAI 使用 `/chat/completions`，Anthropic 使用 `/messages`，程序会拼接该路径。服务端密钥使用 Worker Secret。模型缺失或达到额度时，正式助手进入本地演示。可以通过 `ASSISTANT_DAILY_CALLS` 调整全站每天允许的模型与向量调用次数，默认为 80，设为 0 时关闭服务端模型调用。单访客每天最多启动 10 次 AI 对话。实际价格与免费额度由所用服务商决定。
 
+使用 `.dev.vars` 时，启动开发服务器前也需要通过 `SMARTPICK_SECRETS` 声明其中要使用的配置项，格式见下方部署示例。
+
 页面的“模型设置”支持浏览器直连服务商的文本对话；保存配置后，仍默认使用服务端选购助手，勾选“使用浏览器直连模型”才切换到直连。直连不执行 Agent 工具，不提供商品查询和加购确认。使用该模式时，浏览器会发送 API Key、商品清单和最近五轮完整对话，需要服务端允许跨域请求。API Key 保存在当前浏览器的 localStorage，可从模型设置删除。
 
 服务端助手在展示模型回答前要求至少一次工具成功执行；模型未调用工具或调用失败时降级到本地演示。模型文本在本轮结束后一次性展示，工具进度仍通过 SSE 发送。工具调用本身不能保证文本中的每项事实正确，应以商品卡片和来源为准。
@@ -84,7 +86,18 @@ pnpm exec cf d1 migrations apply <D1数据库ID>
 pnpm deploy
 ```
 
-需要 Workers AI 时，在同一 PowerShell 会话先设置 `$env:SMARTPICK_AI = "1"`。需要外部模型时，将模型配置添加为 Worker Secrets，或用 `cf deploy --secrets-file` 传入本机保存的部署配置。默认封闭商品写入接口，只有设置 `ADMIN_API_TOKEN` 并提供匹配的 Bearer 请求头才允许创建商品。发布后访问 CLI 返回的网址，检查 `/api/health` 并走一遍上方演示。相关命令见 [Cloudflare Vite 插件文档](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) 和 [Cloudflare CLI 部署文档](https://developers.cloudflare.com/cf/projects/)。
+需要 Workers AI 时，在同一 PowerShell 会话先设置 `$env:SMARTPICK_AI = "1"`。默认不声明外部模型和管理员的可选 Secret，因此没有模型配置时可以直接部署演示模式。
+
+需要外部模型时，在部署前用 `SMARTPICK_SECRETS` 指定本次需要的配置项，再通过未提交到仓库的文件提供对应值。例如，将上文 OpenAI 配置写入本机 `.dev.vars` 后执行：
+
+```powershell
+$env:SMARTPICK_SECRETS = "CHAT_API_PROTOCOL,OPENAI_BASE_URL,OPENAI_MODEL,OPENAI_API_KEY"
+pnpm exec cf deploy --secrets-file .dev.vars
+```
+
+`SMARTPICK_SECRETS` 是逗号分隔的配置项名称，不包含密钥值。每次部署都要声明需要保留的全部可选配置项；只有声明的配置项会从文件上传。Anthropic 配置使用对应的 `ANTHROPIC_BASE_URL`、`ANTHROPIC_MODEL` 和 `ANTHROPIC_API_KEY`。如需设置全站额度或开放商品写入接口，也要将 `ASSISTANT_DAILY_CALLS` 或 `ADMIN_API_TOKEN` 加入列表并提供其值。商品写入接口默认关闭，只有提供匹配的管理员 Bearer 令牌才允许创建商品。
+
+发布后访问 CLI 返回的网址，检查 `/api/health` 并走一遍上方演示。相关命令见 [Cloudflare Vite 插件文档](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) 和 [Cloudflare CLI 部署文档](https://developers.cloudflare.com/cf/projects/)。
 
 每个 API 响应包含服务端生成的 `X-Request-Id`，选购助手也会把编号保存在浏览器的“查询记录”中，可用于对应服务端请求日志。日志不记录对话正文、Cookie 或密钥；助手响应为流式传输时，HTTP 日志中的耗时不代表完整生成耗时，完整耗时可在查询记录中查看。
 

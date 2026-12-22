@@ -6,7 +6,6 @@ import {
   Select as ASelect,
   Modal as AModal,
   Alert as AAlert,
-  Space as ASpace,
 } from "antdv-next";
 import {
   FileTextOutlined,
@@ -364,7 +363,7 @@ defineExpose({ editSettings });
           </label>
           <label>
             模型名称
-            <a-space style="width: 100%">
+            <div style="width: 100%">
               <a-select
                 v-model:value="form.model"
                 show-search
@@ -387,7 +386,7 @@ defineExpose({ editSettings });
               >
                 获取模型列表
               </a-button>
-            </a-space>
+            </div>
           </label>
           <a-alert v-if="modelsError" type="error" :message="modelsError" />
           <p>
