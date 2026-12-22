@@ -343,6 +343,9 @@ async function* textEvents(
                 </div>
               </template>
             </ChatInputField>
+            <p class="disclaimer">
+              AI 生成结果仅供参考，请勿输入个人隐私信息。
+            </p>
             <div v-if="!current" class="examples">
               <a-button v-for="q in examples" :key="q" @click="send(q)">
                 {{ q }}
@@ -442,6 +445,12 @@ async function* textEvents(
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
+}
+.disclaimer {
+  margin: 8px 0 0;
+  color: var(--app-text-muted);
+  font-size: 12px;
+  text-align: center;
 }
 .examples button {
   font-size: 13px;
