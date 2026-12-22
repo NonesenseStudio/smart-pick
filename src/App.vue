@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute, useRouter } from "vue-router";
 import { useThemeStore } from "./stores/theme";
@@ -17,13 +17,12 @@ import enUS from "antdv-next/locale/en_US";
 import { useI18n } from "vue-i18n";
 import PageHeader from "./components/PageHeader.vue";
 import MobileTabBar from "./components/MobileTabBar.vue";
-import AgentChatModal from "./components/AgentChatModal.vue";
 
 const { locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const tab = computed(() =>
-  route.name === "products"
+  ["products", "product-detail"].includes(String(route.name))
     ? "商品"
     : route.name === "cart"
       ? "购物车"
@@ -32,7 +31,19 @@ const tab = computed(() =>
 const agreementPage = computed(
   () => route.name === "terms" || route.name === "privacy",
 );
-const apiTestPage = computed(() => route.name === "api-test");
+const standalonePage = computed(() =>
+  ["api-test", "assistant-activity"].includes(String(route.name)),
+);
+const shoppingPage = computed(() => tab.value !== "选购助手");
+const shopContent = ref<HTMLElement>();
+watch(
+  () => route.path,
+  () => {
+    if (shoppingPage.value && shopContent.value)
+      shopContent.value.scrollTop = 0;
+  },
+  { flush: "post" },
+);
 function navigate(name: string) {
   void router.push(
     name === "商品" ? "/products" : name === "购物车" ? "/cart" : "/",
@@ -65,22 +76,23 @@ onMounted(() => void refresh());
       token: { colorPrimary: '#d63d29', borderRadius: 10 },
     }"
   >
-    <AgentChatModal />
-    <a-layout v-if="apiTestPage">
+    <a-layout v-if="standalonePage">
       <a-layout-content class="pageContent"> <router-view /></a-layout-content>
     </a-layout>
     <a-layout v-else-if="agreementPage">
       <a-layout-content class="pageContent"><router-view /></a-layout-content>
     </a-layout>
-    <a-layout v-else>
+    <a-layout v-else :class="{ shopLayout: shoppingPage }">
       <PageHeader
         v-if="tab !== '选购助手'"
         :tab="tab"
         :count="count"
         @change="navigate"
       />
-      <a-layout-content
-        :class="['pageContent', { chatPage: tab === '选购助手' }]"
+      <main
+        ref="shopContent"
+        :class="['pageContent', shoppingPage ? 'shopContent' : 'chatPage']"
+        :tabindex="shoppingPage ? 0 : undefined"
       >
         <a-alert
           v-if="
@@ -90,6 +102,7 @@ onMounted(() => void refresh());
                 states.cart.error
               : states.cart.error) && tab !== '选购助手'
           "
+          class="shopAlert"
           type="error"
           :message="
             tab === '商品'
@@ -107,7 +120,7 @@ onMounted(() => void refresh());
           >
         </a-alert>
         <router-view v-slot="{ Component }">
-          <keep-alive include="Chat">
+          <keep-alive include="ChatPage">
             <component
               :is="Component"
               :ai="health?.ai"
@@ -121,6 +134,7 @@ onMounted(() => void refresh());
               @update:sort="sort = $event"
               :categories="categories"
               :filtered="filtered"
+              :products-loading="states.products.busy"
               :product-error="states.products.error"
               :cart-error="states.cart.error"
               :busy="
@@ -138,7 +152,7 @@ onMounted(() => void refresh());
             </component>
           </keep-alive>
         </router-view>
-      </a-layout-content>
+      </main>
       <MobileTabBar :tab="tab" :count="count" @change="navigate" />
     </a-layout>
   </config-provider>

@@ -23,5 +23,20 @@ assert.equal(
   db.prepare("SELECT COUNT(*) AS count FROM products").get().count,
   4,
 );
+db.prepare("INSERT INTO cart VALUES (?, 42, 2)").run("legacy");
+db.exec(readFileSync("migrations/0003_shopping_assistant.sql", "utf8"));
+assert.equal(
+  db.prepare("SELECT quantity FROM cart WHERE visitor = 'legacy'").get()
+    .quantity,
+  2,
+);
+assert.equal(
+  db.prepare("SELECT name FROM products WHERE id = 42").get().name,
+  "原有商品",
+);
+assert.equal(
+  db.prepare("SELECT count(*) AS total FROM product_details").get().total,
+  16,
+);
 db.close();
-console.log("迁移保留了原有商品并新增 brand 字段");
+console.log("迁移保留了原有商品及购物车，并加入导购所需的数据表");

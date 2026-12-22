@@ -1,52 +1,81 @@
-# SmartPick · 选购助手
+# SmartPick 智能数码导购
 
-使用 Node 24 和 pnpm。运行 `pnpm install`、`pnpm dev` 后打开终端显示的地址。首次访问商品接口时会在本地 D1 建表并写入三件示例商品。未配置模型时，助手只按本次输入的预算和分类筛选现货。开发服务器可能提示缺少模型配置项，本地筛选仍可使用。
+SmartPick 把对话、商品对比、售后知识库、预算组合和模拟下单放在一个 Vue 3 + Hono 应用中。Cloudflare Workers 托管页面和 API，D1 保存示例商品与每位访客的购物车、偏好和模拟订单。
 
-## 在页面配置模型
+## 本地运行
 
-在聊天页面点击“模型设置”，选择 OpenAI 或 Anthropic 兼容协议，填写服务商的接口地址、模型名称和 API Key 后保存。地址包含服务商要求的版本路径，末尾不包含 `/chat/completions` 或 `/messages`。无需鉴权的本地服务可以留空 API Key。
+使用 Node 24 和 pnpm。
 
-配置和 API Key 保存在当前浏览器的 localStorage 中，同一浏览器的其他使用者以及同源脚本可能读取这些信息。聊天时浏览器会直接向服务商发送密钥、商品清单和最近五轮完整对话，服务商需要允许浏览器跨域请求。可以在模型设置中清除配置。
-
-未保存页面配置时仍可使用原有服务端配置或本地筛选。以下环境变量用于服务端配置。
-
-## 服务端 OpenAI 兼容配置
-
-```dotenv
-OPENAI_BASE_URL=https://api.openai.com/v1
-OPENAI_MODEL=gpt-4o-mini
-OPENAI_API_KEY=替换为自己的密钥
+```powershell
+pnpm install
+pnpm dev
 ```
 
-地址应包含服务商要求的版本路径，末尾省略 `/chat/completions`。无需鉴权的本地服务可留空密钥。部署时在 Worker 中设置同名 Secret。不要把密钥写入前端或提交到仓库。服务端会将现货清单和最近五轮完整对话连同当前问题发送到所选服务，可能产生费用。公开部署前请加上鉴权和调用限额，商品写入接口也需要管理员权限。
+打开终端显示的地址。没有模型配置时自动进入本地演示。已配置模型时，可以勾选输入框下方的“使用本地演示”，以固定规则和同一份商城数据复现以下流程。
 
-## 服务端 Anthropic 兼容配置
+| 在选购助手中输入                        | 可以观察到的结果                   |
+| --------------------------------------- | ---------------------------------- |
+| 6000 元以内有哪些适合前端开发的笔记本？ | 现货名单与商品详情入口             |
+| 对比第一款和第二款                      | 最近一轮商品的价格、库存和参数对比 |
+| 把第一款加入购物车                      | 加购清单，点击确认后购物车数量刷新 |
+| 拆封后可以退货吗？                      | 带政策条款来源的回答               |
+| 8000 元搭配笔记本、显示器和无线鼠标     | 三个分类各选一件，程序核算合计金额 |
 
-在 `.dev.vars` 中填写以下配置，模型名称按服务商提供的 ID 填写，然后重启开发服务器。
+从购物车选择“模拟下单”，核对商品和合计再确认。“重置演示数据”清空当前访客的购物车、模拟订单与选购偏好。模型额度按 UTC 日期计算。聊天侧栏可管理历史对话、选购偏好和查询记录。
+
+## 模型配置
+
+正式选购助手通过 `POST /api/assistant` 调用部署端模型。可选 Workers AI、OpenAI 或 Anthropic 兼容接口。OpenAI 和 Anthropic 适配器支持流式文本与工具参数组装。Workers AI 适配器逐轮返回查询事件并发送最终文本。
+
+在 PowerShell 启用 Cloudflare 模型及中英文向量检索。开发模式使用登录账户的 Workers AI 额度。
+
+```powershell
+$env:SMARTPICK_AI = "1"
+pnpm dev
+```
+
+或将以下任一服务商的配置写入本机 `.dev.vars`，随后重启开发服务器。
+
+```dotenv
+CHAT_API_PROTOCOL=openai
+OPENAI_BASE_URL=https://api.openai.com/v1
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_API_KEY=填写本机密钥
+```
 
 ```dotenv
 CHAT_API_PROTOCOL=anthropic
 ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
-ANTHROPIC_MODEL=服务商提供的模型ID
-ANTHROPIC_API_KEY=替换为自己的密钥
+ANTHROPIC_MODEL=填写服务商模型ID
+ANTHROPIC_API_KEY=填写本机密钥
 ```
 
-地址需包含服务商要求的版本路径，末尾省略 `/messages`。服务端使用 `x-api-key` 和 `anthropic-version` 请求头。设置 `CHAT_API_PROTOCOL=openai` 可切回 OpenAI 兼容接口。不设置协议时，有 OpenAI 配置则优先使用 OpenAI，否则使用 Anthropic 配置。两种协议支持文本对话和流式回复。
+兼容接口地址应含服务商要求的版本路径。OpenAI 使用 `/chat/completions`，Anthropic 使用 `/messages`，程序会拼接该路径。服务端密钥使用 Worker Secret。模型缺失或达到额度时，正式助手进入本地演示。可以通过 `ASSISTANT_DAILY_CALLS` 调整全站每天允许的模型与向量调用次数，默认为 80，设为 0 时关闭服务端模型调用。单访客每天最多启动 10 次 AI 对话。实际价格与免费额度由所用服务商决定。
 
-- [聊天页面](src/components/Chat.vue) 移植自 [chat-demo-vue](https://github.com/NonesenseStudio/chat-demo-vue/tree/b998fce) 的布局、输入框、侧栏样式、图标和 SSE 解析器，保留 [MIT 许可](src/components/chat/LICENSE)。历史对话保存在当前浏览器，可从侧栏删除。按 Enter 发送，Shift+Enter 换行。
-- [前端请求](src/api/chat.ts) 使用页面配置时直接调用服务商，否则通过 `POST /api/chat/completions` 发送文本消息，每次提问最多 500 个字符。支持 SSE 增量输出和普通 JSON 回复。停止或失败的轮次不进入下一次请求。
-- [服务端](server/chat.ts) 添加导购规则和现货信息，用 Bearer 认证调用 OpenAI Chat Completions。已配置兼容服务时优先使用该服务。原 `POST /api/chat` 单轮接口仍保留供旧客户端使用。
-- 运行 `pnpm build` 做类型检查和生产构建。未配置模型且关闭 SMARTPICK_AI 时运行 `node smoke.mjs`，可验证商品、购物车、本地筛选和模拟的流式协议。
+页面的“模型设置”继续支持浏览器直连服务商的文本对话。使用该模式时，浏览器会发送 API Key、商品清单和最近五轮完整对话，需要服务端允许跨域请求。API Key 保存在当前浏览器的 localStorage，可从模型设置删除。
 
-## 可选的 Workers AI 单轮模式
-
-关闭 OpenAI 配置后，可保留原有 Cloudflare 模式。
-
-仅在允许将开发代理所需配置、问题及示例商品发送到 Cloudflare 并使用账户推理额度时启用。停止原来的开发进程，在已登录 cf 的 PowerShell 中执行以下命令。
+## 验证与部署
 
 ```powershell
-$env:SMARTPICK_AI="1"
-pnpm dev
+pnpm build
+pnpm test
 ```
 
-恢复本地筛选时执行 `$env:SMARTPICK_AI="0"` 并重启。
+冒烟测试使用隔离的本地 D1 和本机模拟模型，不依赖实际模型密钥。测试覆盖模型多轮查询及额度降级、商品筛选、对比、知识库来源、组合预算、访客隔离、并发重试和模拟下单。迁移测试读取增量 SQL 并检查已有商品和购物车保留。
+
+发布到 Cloudflare Workers 时，使用已登录的 cf CLI 和目标账户的 D1。已有环境先核对 D1 ID，再执行远程迁移。首次发布时可以指定已有 D1 的 ID，或由 `cf deploy` 为配置中的 D1 分配资源后，再对该资源登记迁移。
+
+```powershell
+pnpm exec cf auth whoami
+# 对已有目标库应用迁移，替换为目标 D1 ID
+pnpm exec cf d1 migrations apply <D1数据库ID>
+pnpm deploy
+```
+
+需要 Workers AI 时，在同一 PowerShell 会话先设置 `$env:SMARTPICK_AI = "1"`。需要外部模型时，将模型配置添加为 Worker Secrets，或用 `cf deploy --secrets-file` 传入本机保存的部署配置。默认封闭商品写入接口，只有设置 `ADMIN_API_TOKEN` 并提供匹配的 Bearer 请求头才允许创建商品。发布后访问 CLI 返回的网址，检查 `/api/health` 并走一遍上方演示。相关命令见 [Cloudflare Vite 插件文档](https://developers.cloudflare.com/workers/vite-plugin/v2-beta/) 和 [Cloudflare CLI 部署文档](https://developers.cloudflare.com/cf/projects/)。
+
+## 学习笔记
+
+- [21 天知识点与代码导读](docs/learning/day1-21.md)
+- [Day 1–4 补习及已有数据库迁移记录](docs/learning/day1-4.md)
+- 聊天基础布局、部分图标和 SSE 解析器来自 [chat-demo-vue](https://github.com/NonesenseStudio/chat-demo-vue/tree/b998fce)，项目保留 [MIT 许可](src/components/chat/LICENSE)。

@@ -23,6 +23,23 @@ export const router = createRouter({
       component: () => import("./views/ProductsPage.vue"),
     },
     {
+      path: "/products/:id",
+      name: "product-detail",
+      component: () => import("./views/ProductDetailPage.vue"),
+    },
+    {
+      path: "/compare",
+      redirect: (to) => ({
+        name: "products",
+        query: { compare: to.query.ids },
+      }),
+    },
+    {
+      path: "/assistant/activity",
+      name: "assistant-activity",
+      component: () => import("./views/AssistantActivityPage.vue"),
+    },
+    {
       path: "/cart",
       name: "cart",
       component: () => import("./views/CartPage.vue"),

@@ -74,6 +74,8 @@ export interface ChatEnv {
   ANTHROPIC_BASE_URL?: string;
   ANTHROPIC_API_KEY?: string;
   ANTHROPIC_MODEL?: string;
+  ASSISTANT_DAILY_CALLS?: string;
+  ADMIN_API_TOKEN?: string;
 }
 
 export function usesOpenAI(env: ChatEnv) {

@@ -116,6 +116,7 @@ export async function* readServerSentEvents(
   stream: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
 ): AsyncGenerator<ServerSentEvent> {
+  signal?.throwIfAborted();
   const reader = stream.getReader();
   const onAbort = () => {
     reader.cancel(signal?.reason).catch(() => {});

@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, ref } from "vue";
-import { Button as AButton, Modal as AModal, message } from "antdv-next";
+import { storeToRefs } from "pinia";
+import { Button as AButton, Modal as AModal } from "antdv-next";
 import { Bubble, Conversations, Actions } from "@antdv-next/x";
 import type { ConversationItemType, ItemType } from "@antdv-next/x";
 import { ReloadOutlined } from "@antdv-next/icons";
 import { chat } from "../api/chat";
+import { assistant } from "../api/assistant";
+import { useConversations, type Turn } from "../stores/conversations";
+import { useShopStore } from "../stores/shop";
+import type { AssistantEvent } from "../../shared/types";
 import ChatSettings from "./chat/ChatSettings.vue";
+import AssistantResults from "./chat/AssistantResults.vue";
+import ChatMarkdown from "./chat/ChatMarkdown.vue";
+import ShoppingPreferences from "./chat/ShoppingPreferences.vue";
 import BrandLogo from "./BrandLogo.vue";
 import ChatInputField from "./chat/ChatInputField.vue";
 import Panel from "./chat/IconPanelLeftOutline16.vue";
@@ -17,39 +25,12 @@ const props = defineProps<{ ai?: boolean; colorTheme: ColorTheme }>();
 const emit = defineEmits<{ "update:color-theme": [value: ColorTheme] }>();
 const settings = ref<ApiSettings | null>(loadSettings());
 const settingsDialog = ref<InstanceType<typeof ChatSettings>>();
-type Turn = {
-  question: string;
-  reply: string;
-  state: "pending" | "done" | "error" | "stopped";
-};
-type Session = { id: string; turns: Turn[] };
-const storageKey = "smartpick.chats.v1";
-const [messageApi, ContextHolder] = message.useMessage();
-function load(): Session[] {
-  try {
-    const saved: Session[] = JSON.parse(
-      localStorage.getItem(storageKey) || "[]",
-    );
-    return saved.filter(
-      (s) =>
-        typeof s?.id === "string" &&
-        Array.isArray(s.turns) &&
-        s.turns.every(
-          (t) => typeof t?.question === "string" && typeof t.reply === "string",
-        ),
-    );
-  } catch {
-    void nextTick(() => {
-      messageApi.error("无法读取本机对话");
-    });
-    return [];
-  }
-}
-const sessions = ref(load());
-const active = ref("");
-const current = computed(() =>
-  sessions.value.find((s) => s.id === active.value),
-);
+const conversations = useConversations();
+const { sessions, active, current, storageError } = storeToRefs(conversations);
+const shop = useShopStore();
+const preferencesOpen = ref(false);
+const demo = ref(false);
+const cartCount = computed(() => shop.count);
 const list = ref<HTMLDivElement>();
 const mobile = matchMedia("(max-width: 767px)");
 const open = ref(!mobile.matches);
@@ -60,18 +41,10 @@ mobile.addEventListener("change", resize);
 onBeforeUnmount(() => mobile.removeEventListener("change", resize));
 const controller = ref<AbortController>();
 const examples = [
-  "预算 4000 元，有哪些现货？",
-  "6000 元以内有笔记本吗？",
-  "有平板电脑吗？",
+  "6000 元以内有哪些适合前端开发的笔记本？",
+  "8000 元搭配笔记本、显示器和无线鼠标",
+  "拆封后可以退货吗？",
 ];
-
-function save() {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(sessions.value));
-  } catch {
-    messageApi.error("无法保存对话，请检查浏览器存储空间");
-  }
-}
 function scroll() {
   void nextTick(() => {
     if (list.value) list.value.scrollTop = list.value.scrollHeight;
@@ -94,8 +67,7 @@ function conversationMenu(item: ConversationItemType) {
 }
 function remove(id: string) {
   if (active.value === id) select("");
-  sessions.value = sessions.value.filter((s) => s.id !== id);
-  save();
+  conversations.remove(id);
 }
 onBeforeUnmount(() => controller.value?.abort());
 
@@ -119,49 +91,83 @@ function turnActions(turn: Turn, i: number): ItemType[] {
 async function send(question: string, retry = false) {
   if (controller.value) return;
   if (!current.value) {
-    const id = crypto.randomUUID();
-    sessions.value.unshift({ id, turns: [] });
-    select(id);
+    conversations.start();
+    if (mobile.matches) open.value = false;
   }
   const turns = current.value!.turns;
   if (retry) turns.pop();
-  const messages = turns
-    .filter((t) => t.state === "done")
-    .slice(-5)
-    .flatMap((t) => [
-      { role: "user" as const, content: t.question },
-      { role: "assistant" as const, content: t.reply.slice(0, 8000) },
-    ]);
+  const completed = turns.filter((t) => t.state === "done").slice(-5);
+  const messages = completed.flatMap((t) => [
+    { role: "user" as const, content: t.question },
+    { role: "assistant" as const, content: t.reply.slice(0, 4000) },
+  ]);
+  const context = [...completed]
+    .reverse()
+    .flatMap((t) =>
+      [...(t.attachments ?? [])]
+        .reverse()
+        .filter((a) => "products" in a && a.products.length),
+    )
+    .find((a) => "products" in a);
+  const previousIds = context?.products.map((p) => p.id).slice(0, 20) ?? [];
   turns.push({ question, reply: "", state: "pending" });
   const turn = turns.at(-1)!;
   const request = new AbortController();
   controller.value = request;
   scroll();
   try {
-    for await (const part of chat(
-      [...messages, { role: "user", content: question }],
-      request.signal,
-      settings.value,
-    )) {
+    await shop.ensureCart();
+    request.signal.throwIfAborted();
+    const history = [...messages, { role: "user" as const, content: question }];
+    const stream =
+      settings.value && !demo.value
+        ? textEvents(chat(history, request.signal, settings.value))
+        : assistant(history, previousIds, request.signal, demo.value);
+    for await (const part of stream) {
       const el = list.value;
       const follow =
         !el || el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-      turn.reply += part;
+      if (part.type === "text") turn.reply += part.text;
+      else if (part.type === "clear_text") turn.reply = "";
+      else if (part.type === "trace") {
+        turn.traces ??= [];
+        const index = turn.traces.findIndex((entry) => entry.id === part.id);
+        if (index === -1) turn.traces.push(part);
+        else turn.traces[index] = part;
+      } else if (part.type === "mode") {
+        if (turn.mode !== part.mode) {
+          turn.attachments = [];
+          turn.reply = "";
+        }
+        turn.mode = part.mode;
+      } else if (part.type === "usage") turn.usage = part;
+      else if (part.type !== "done" && part.type !== "error") {
+        (turn.attachments ??= []).push(part);
+      }
       if (follow) scroll();
     }
+    if (!turn.reply.trim()) throw new Error("回复为空，请重试");
     turn.state = "done";
-  } catch {
+  } catch (reason) {
     turn.state = request.signal.aborted ? "stopped" : "error";
+    if (turn.state === "error")
+      turn.error =
+        reason instanceof Error ? reason.message : "回复失败，请重试";
   } finally {
     controller.value = undefined;
-    save();
+    conversations.save();
   }
+}
+
+async function* textEvents(
+  stream: AsyncIterable<string>,
+): AsyncGenerator<AssistantEvent> {
+  for await (const text of stream) yield { type: "text", text };
 }
 </script>
 
 <template>
   <div class="frame" @keydown.esc="open = false">
-    <ContextHolder />
     <Transition name="fade"
       ><div v-if="open" class="shade" @click="open = false"></div
     ></Transition>
@@ -188,6 +194,16 @@ async function send(question: string, retry = false) {
           :menu="conversationMenu"
           @active-change="select"
         />
+        <RouterLink class="sidebarLink" to="/assistant/activity"
+          >查询记录</RouterLink
+        >
+        <button
+          class="sidebarLink"
+          type="button"
+          @click="preferencesOpen = true"
+        >
+          选购偏好
+        </button>
         <a-button
           type="text"
           class="settingsButton"
@@ -212,20 +228,29 @@ async function send(question: string, retry = false) {
           <div v-if="current" ref="list" class="messages" role="log">
             <div v-for="(turn, i) in current.turns" :key="i" class="turn">
               <Bubble :content="turn.question" placement="end" />
-              <Bubble
-                v-if="turn.reply"
-                :content="turn.reply"
-                variant="borderless"
-                :styles="{
-                  content: { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' },
-                }"
-              />
+              <p v-if="turn.mode === 'demo'" class="mode">本地演示</p>
+              <ChatMarkdown v-if="turn.reply" :text="turn.reply" />
+              <template
+                v-for="(result, index) in turn.attachments"
+                :key="index"
+              >
+                <AssistantResults
+                  v-if="
+                    turn.state === 'done' ||
+                    !['cart_proposal', 'preferences'].includes(result.type)
+                  "
+                  :result="result"
+                />
+              </template>
               <span v-if="turn.state === 'pending' && !turn.reply"
-                >正在查询商品…</span
+                >{{
+                  turn.traces?.find((trace) => trace.state === "running")
+                    ?.name || "正在处理选购需求"
+                }}…</span
               >
-              <span v-if="turn.state === 'error'" role="alert"
-                >回复失败，请重试</span
-              >
+              <span v-if="turn.state === 'error'" role="alert">{{
+                turn.error || "回复失败，请重试"
+              }}</span>
               <span v-if="turn.state === 'stopped'">已停止生成</span>
               <Actions
                 v-if="
@@ -238,6 +263,7 @@ async function send(question: string, retry = false) {
           </div>
           <div :class="current ? 'footer' : 'welcome'">
             <div v-if="!current" class="greeting">想买什么？预算多少？</div>
+            <p v-if="storageError" role="alert">{{ storageError }}</p>
             <ChatInputField
               :key="active"
               :home="!current"
@@ -246,6 +272,20 @@ async function send(question: string, retry = false) {
               @send="send"
               @stop="controller?.abort()"
             />
+            <div class="chatControls">
+              <label v-if="settings || props.ai"
+                ><input
+                  v-model="demo"
+                  type="checkbox"
+                  :disabled="!!controller"
+                />
+                使用本地演示</label
+              >
+              <span v-if="settings && !demo">自定义模型 · 文本对话</span>
+              <RouterLink to="/cart"
+                >购物车{{ cartCount ? `（${cartCount} 件）` : "" }}</RouterLink
+              >
+            </div>
             <div v-if="!current" class="examples">
               <a-button v-for="q in examples" :key="q" @click="send(q)">
                 {{ q }}
@@ -271,6 +311,10 @@ async function send(question: string, retry = false) {
       v-model:settings="settings"
       :color-theme="props.colorTheme"
       @update:color-theme="emit('update:color-theme', $event)"
+    />
+    <ShoppingPreferences
+      v-if="preferencesOpen"
+      @close="preferencesOpen = false"
     />
   </div>
 </template>
@@ -299,9 +343,8 @@ async function send(question: string, retry = false) {
 .history {
   overflow: auto;
   margin-top: 24px;
+  padding-inline: 0;
   font-size: 14px;
-}
-.history {
   flex: 1;
 }
 .settingsButton {
@@ -379,6 +422,34 @@ async function send(question: string, retry = false) {
   margin-top: 8px;
   color: #646b79;
   font-size: 13px;
+}
+.mode,
+.chatControls {
+  font-size: 12px;
+  color: var(--app-text-muted);
+}
+.chatControls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  justify-content: flex-start;
+  margin-top: 7px;
+  width: 100%;
+}
+.chatControls a {
+  margin-left: auto;
+  color: inherit;
+  text-decoration: underline;
+}
+.sidebarLink {
+  display: block;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 8px 10px;
+  cursor: pointer;
 }
 .bar {
   min-height: 69px;

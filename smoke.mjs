@@ -1,7 +1,120 @@
 import { createServer } from "vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
+import { createServer as createHttpServer } from "node:http";
+import { resolve } from "node:path";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import assert from "node:assert/strict";
+process.env.CLOUDFLARE_DEV_REGISTRY_PATH ??= resolve(
+  ".cloudflare",
+  "smoke-registry",
+);
+await mkdir(".cloudflare", { recursive: true });
+const statePath = await mkdtemp(resolve(".cloudflare", "smoke-state-"));
+const upstream = createHttpServer(async (request, response) => {
+  let data = "";
+  for await (const part of request) data += part;
+  const body = JSON.parse(data);
+  response.setHeader("Content-Type", "application/json");
+  assert.equal(body.model, "smoke-model");
+  const message = body.messages.at(-1);
+  if (message.role === "tool" && JSON.parse(message.content).length) {
+    response.setHeader("Content-Type", "text/event-stream");
+    for (const content of ["找到了", "符合预算的手机。"]) {
+      response.write(
+        `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`,
+      );
+    }
+    response.write(
+      `data: ${JSON.stringify({ choices: [{ finish_reason: "stop", delta: {} }] })}\n\n`,
+    );
+    response.write(
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 4 } })}\n\n`,
+    );
+    response.end("data: [DONE]\n\n");
+    return;
+  }
+  if (message.role === "user") {
+    response.setHeader("Content-Type", "text/event-stream");
+    const deltas = [
+      {
+        index: 0,
+        id: "search-initial",
+        function: { name: "search_products", arguments: '{"categoryId":1,' },
+      },
+      { index: 0, function: { arguments: '"maxPrice":1000}' } },
+    ];
+    for (const delta of deltas) {
+      response.write(
+        `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [delta] } }] })}\n\n`,
+      );
+    }
+    response.write(
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] })}\n\n`,
+    );
+    response.end("data: [DONE]\n\n");
+    return;
+  }
+  const followUp = message.role === "tool";
+  response.end(
+    JSON.stringify({
+      choices: [
+        {
+          finish_reason: "tool_calls",
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: followUp ? "search-expanded" : "search-initial",
+                function: {
+                  name: "search_products",
+                  arguments: JSON.stringify({
+                    categoryId: 1,
+                    maxPrice: followUp ? 4000 : 1000,
+                  }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 4 },
+    }),
+  );
+});
+await new Promise((resolve, reject) => {
+  upstream.once("error", reject);
+  upstream.listen(0, "127.0.0.1", resolve);
+});
 const server = await createServer({
-  server: { host: "127.0.0.1", port: 5198 },
+  configFile: false,
+  envDir: ".cloudflare",
+  cacheDir: "node_modules/.vite-smoke",
+  plugins: [
+    cloudflare({
+      persistState: { path: statePath },
+      remoteBindings: false,
+      inspectorPort: false,
+      types: { generate: false },
+      config: (loaded) => ({
+        ...loaded,
+        worker: {
+          ...loaded.worker,
+          name: "smart-pick-smoke",
+          env: {
+            DB: loaded.worker.env.DB,
+            OPENAI_BASE_URL: {
+              type: "text",
+              value: `http://127.0.0.1:${upstream.address().port}/v1`,
+            },
+            OPENAI_MODEL: { type: "text", value: "smoke-model" },
+            ASSISTANT_DAILY_CALLS: { type: "text", value: "3" },
+          },
+        },
+      }),
+    }),
+  ],
+  server: { host: "127.0.0.1", port: 5198, hmr: false },
 });
 try {
   await server.listen();
@@ -29,10 +142,19 @@ try {
   await call("products/999999999", "GET", undefined, "", 404);
   assert.deepEqual(
     (await call("products?minPrice=4000&maxPrice=5000")).data.map((p) => p.id),
-    [1003],
+    [1003, 2001],
   );
   await call("products?minPrice=6000&maxPrice=3000", "GET", undefined, "", 400);
   await call("products", "POST", {}, "", 400);
+  await call(
+    "products",
+    "POST",
+    { name: "测试", categoryId: 1, price: 1, stock: 1 },
+    "",
+    403,
+  );
+  assert.equal((await call("products/2001")).data.specs["内存"], "32 GB");
+  assert.equal((await call("compare?ids=2002,2001")).data[0].id, 2002);
   const { cookie } = await call("cart");
   assert.ok(cookie);
   const put = (quantity, status) =>
@@ -60,18 +182,116 @@ try {
     "",
     400,
   );
-  assert.equal(
-    (await call("health")).data.ai,
-    false,
-    "请先关闭模型配置，再运行本地筛选测试",
-  );
-  const demo = await fetch(base + "chat/completions", {
-    method: "POST",
-    body: JSON.stringify({ messages: [{ role: "user", content: "推荐手机" }] }),
+  assert.equal((await call("health")).data.ai, true);
+  const assistant = async (content, options = {}) => {
+    const response = await fetch(base + "assistant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie },
+      body: JSON.stringify({
+        messages: [{ role: "user", content }],
+        demo: true,
+        ...options,
+      }),
+    });
+    assert.equal(response.status, 200);
+    const events = (await response.text())
+      .trim()
+      .split("\n\n")
+      .map((line) => JSON.parse(line.slice(6)));
+    assert.equal(events.at(-1)?.type, "done", JSON.stringify(events));
+    return events;
+  };
+  const model = await assistant("1000 元内有手机吗？如果没有就提高到 4000 元", {
+    demo: false,
   });
-  assert.match((await demo.json()).choices[0].message.content, /小米/);
+  assert.equal(model.find((event) => event.type === "mode").mode, "ai");
+  assert.equal(
+    model.filter((event) => event.type === "trace" && event.state === "done")
+      .length,
+    2,
+  );
+  assert.equal(model.find((event) => event.type === "usage").calls, 3);
+  assert.deepEqual(
+    model.filter((event) => event.type === "text").map((event) => event.text),
+    ["找到了", "符合预算的手机。"],
+  );
+  const limited = await assistant("推荐一台手机", { demo: false });
+  assert.equal(limited.find((event) => event.type === "mode").mode, "demo");
+  const comparison = await assistant("对比第一款和第二款", {
+    previousIds: [2001, 2002],
+  });
+  assert.equal(
+    comparison.find((event) => event.type === "comparison").products.length,
+    2,
+  );
+  const policies = await assistant("拆封之后七天内可以退货吗？");
+  assert.ok(
+    policies
+      .find((event) => event.type === "sources")
+      .sources.some((source) => source.id === "opened"),
+  );
+  const bundle = await assistant("预算 8000 元搭配笔记本、显示器和无线鼠标");
+  const plan = bundle.find((event) => event.type === "bundle");
+  assert.equal(plan.products.length, 3);
+  assert.equal(
+    plan.total,
+    plan.products.reduce((sum, product) => sum + product.price, 0),
+  );
+  assert.ok(plan.total <= 8000);
+  const proposal = (
+    await assistant("把第一款加入购物车", { previousIds: [2001] })
+  ).find((event) => event.type === "cart_proposal");
+  assert.ok(proposal.id);
+  assert.deepEqual((await call("cart", "GET", undefined, cookie)).data, []);
+  const add = { id: proposal.id, items: [{ productId: 2001, quantity: 1 }] };
+  const adds = await Promise.all([
+    call("cart/add", "POST", add, cookie),
+    call("cart/add", "POST", add, cookie),
+  ]);
+  assert.ok(adds.every((result) => result.data[0].quantity === 1));
+  await call(
+    "cart/add",
+    "POST",
+    { ...add, items: [{ productId: 2001, quantity: 2 }] },
+    cookie,
+    409,
+  );
+  const purchase = {
+    id: crypto.randomUUID(),
+    items: [{ productId: 2001, quantity: 1, price: 4999 }],
+  };
+  await call(
+    "orders",
+    "POST",
+    { ...purchase, items: [{ ...purchase.items[0], price: 1 }] },
+    cookie,
+    409,
+  );
+  const orders = await Promise.all([
+    call("orders", "POST", purchase, cookie, 201),
+    call("orders", "POST", purchase, cookie, 201),
+  ]);
+  assert.deepEqual(orders[0].data, orders[1].data);
+  assert.equal((await call("orders", "GET", undefined, cookie)).data.length, 1);
+  assert.deepEqual((await call("orders")).data, []);
+  assert.deepEqual((await call("cart", "GET", undefined, cookie)).data, []);
+  await call("preferences", "PUT", { budget: 6100, usage: "前端开发" }, cookie);
+  await call("preferences", "PUT", { brand: "联想" }, cookie);
+  assert.deepEqual((await call("preferences", "GET", undefined, cookie)).data, {
+    budget: 6100,
+    usage: "前端开发",
+    brand: "联想",
+  });
+  assert.deepEqual((await call("preferences")).data, {});
+  await call("demo/reset", "POST", {}, cookie);
+  assert.deepEqual((await call("orders", "GET", undefined, cookie)).data, []);
+  assert.deepEqual(
+    (await call("preferences", "GET", undefined, cookie)).data,
+    {},
+  );
 } finally {
   await server.close();
+  await new Promise((resolve) => upstream.close(resolve));
 }
 import { answer as generate, complete } from "./server/chat.ts";
 const fakeAI = {
@@ -95,6 +315,53 @@ assert.deepEqual(
 );
 
 import { chat } from "./src/api/chat.ts";
+import { searchKnowledge } from "./server/services/knowledge.ts";
+
+let cachedVectors;
+let embeddingCalls = 0;
+const knowledgeStore = {
+  prepare() {
+    return {
+      bind(...args) {
+        return {
+          async first() {
+            return cachedVectors;
+          },
+          async run() {
+            cachedVectors = args[1];
+          },
+        };
+      },
+    };
+  },
+};
+const embeddingAI = {
+  async run(model, { text }) {
+    assert.equal(model, "@cf/baai/bge-m3");
+    assert.equal(text.length, embeddingCalls === 0 ? 6 : 1);
+    embeddingCalls++;
+    return {
+      data: text.map((_, index) =>
+        index === 0 || index === 2 ? [0, 1] : [-1, 0],
+      ),
+    };
+  },
+};
+for (let attempt = 0; attempt < 2; attempt++) {
+  const result = await searchKnowledge(
+    knowledgeStore,
+    "开过机能寄回吗",
+    embeddingAI,
+    async () => {},
+  );
+  assert.equal(result.method, "semantic");
+  assert.deepEqual(
+    result.sources.map((source) => source.id),
+    ["opened"],
+  );
+}
+assert.equal(embeddingCalls, 2);
+
 const originalFetch = globalThis.fetch;
 try {
   const messages = [

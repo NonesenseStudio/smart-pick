@@ -13,11 +13,13 @@ export async function searchProducts(
     minPrice,
     maxPrice,
   }: z.infer<typeof searchProductToolSchema>,
+  options?: { inStock: true; limit: number },
 ) {
   const db = await database(binding);
   return db
     .select()
     .from(products)
+    .$dynamic()
     .where(
       and(
         keyword
@@ -28,19 +30,13 @@ export async function searchProducts(
           : undefined,
         minPrice !== undefined ? gte(products.price, minPrice) : undefined,
         maxPrice !== undefined ? lte(products.price, maxPrice) : undefined,
+        options && gte(products.stock, 1),
       ),
-    );
+    )
+    .orderBy(products.id)
+    .limit(options?.limit ?? -1);
 }
 
-export async function getProductById(binding: D1Database, id: number) {
-  const db = await database(binding);
-  const [product] = await db
-    .select()
-    .from(products)
-    .where(eq(products.id, id))
-    .limit(1);
-  return product;
-}
 export async function createProduct(
   binding: D1Database,
   input: CreateProductInput,

@@ -9,6 +9,7 @@ import type {
   Category,
   Product,
   HealthData,
+  PurchaseItem,
 } from "../../shared/types";
 export const useShopStore = defineStore("shop", () => {
   const health = ref<HealthData>();
@@ -30,8 +31,12 @@ export const useShopStore = defineStore("shop", () => {
   );
   let productRequest = 0;
   const count = computed(() => cart.value.reduce((n, p) => n + p.quantity, 0));
-  const total = computed(() =>
-    cart.value.reduce((n, p) => n + p.quantity * p.price, 0),
+  const total = computed(
+    () =>
+      cart.value.reduce(
+        (n, p) => n + p.quantity * Math.round(p.price * 100),
+        0,
+      ) / 100,
   );
   const filtered = computed(() =>
     [...products.value].sort((a, b) => sort.value * (a.price - b.price)),
@@ -70,11 +75,29 @@ export const useShopStore = defineStore("shop", () => {
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
   watch([keyword, category], () => {
+    productRequest++;
+    states.products.busy = true;
+    states.products.error = "";
     clearTimeout(timer);
     timer = setTimeout(() => {
       void loadProducts();
     }, 250);
   });
+  let cartLoad: Promise<void> | undefined;
+  let cartLoaded = false;
+  function refreshCart() {
+    if (states.cart.busy && !cartLoad) return Promise.resolve();
+    cartLoad ??= load("cart", async () => {
+      cart.value = await request<CartItem[]>("/api/cart");
+      cartLoaded = true;
+    }).finally(() => {
+      cartLoad = undefined;
+    });
+    return cartLoad;
+  }
+  async function ensureCart() {
+    if (!cartLoaded) await refreshCart();
+  }
   async function refresh() {
     await Promise.all([
       load("health", async () => {
@@ -84,12 +107,11 @@ export const useShopStore = defineStore("shop", () => {
         categories.value = await getCategories();
       }),
       loadProducts(),
-      load("cart", async () => {
-        cart.value = await request<CartItem[]>("/api/cart");
-      }),
+      refreshCart(),
     ]);
   }
   function update(productId: number, quantity: number) {
+    if (states.cart.busy) return;
     void load("cart", async () => {
       await request("/api/cart", {
         method: "PUT",
@@ -98,6 +120,21 @@ export const useShopStore = defineStore("shop", () => {
       });
       cart.value = await request<CartItem[]>("/api/cart");
     });
+  }
+  async function addItems(id: string, items: PurchaseItem[]) {
+    await ensureCart();
+    if (states.cart.busy) throw new Error("购物车正在更新，请稍后重试");
+    states.cart.busy = true;
+    states.cart.error = "";
+    try {
+      cart.value = await request<CartItem[]>("/api/cart/add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, items }),
+      });
+    } finally {
+      states.cart.busy = false;
+    }
   }
   function quantity(id: number) {
     return cart.value.find((p) => p.id === id)?.quantity ?? 0;
@@ -118,6 +155,9 @@ export const useShopStore = defineStore("shop", () => {
     filtered,
     states,
     refresh,
+    refreshCart,
+    ensureCart,
+    addItems,
     update,
     quantity,
   };

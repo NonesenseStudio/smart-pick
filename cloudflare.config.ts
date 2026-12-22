@@ -11,6 +11,8 @@ export default {
       OPENAI_BASE_URL: { type: "secret" },
       OPENAI_MODEL: { type: "secret" },
       OPENAI_API_KEY: { type: "secret" },
+      ADMIN_API_TOKEN: { type: "secret" },
+      ASSISTANT_DAILY_CALLS: { type: "secret" },
       DB: { type: "d1", name: "smart-pick" },
       ...(process.env.SMARTPICK_AI === "1"
         ? { AI: { type: "ai", dev: { remote: true } } }

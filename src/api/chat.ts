@@ -1,5 +1,5 @@
 import type { ChatMessage } from "../../shared/types";
-import { readServerSentEvents } from "./sse.ts";
+import { readServerSentEvents } from "../../shared/sse.ts";
 import { getProducts } from "./product.ts";
 import { getCategories } from "./category.ts";
 import type { ApiSettings } from "./settings";

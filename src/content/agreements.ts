@@ -45,7 +45,7 @@ export const agreements: Record<
       {
         heading: "处理的信息与用途",
         paragraphs: [
-          "为展示商品和购物车，浏览器会请求商品、分类和购物车接口。购物车接口使用访客标识 Cookie 区分购物车，并在服务端数据库中保存该标识对应的商品与数量。",
+          "商城使用访客标识 Cookie 区分访客。服务端保存该访客对应的购物车商品与数量、模拟订单、已保存的选购偏好和每日模型调用次数。",
           "为提供聊天回复，您发送的消息会被提交至聊天接口。请求可能包含当前问题及部分此前已完成的对话，以维持上下文；请勿输入不必要的敏感信息。",
         ],
       },
@@ -59,14 +59,14 @@ export const agreements: Record<
       {
         heading: "模型服务与第三方",
         paragraphs: [
-          "使用默认聊天功能时，消息由本服务的聊天接口处理，并可能发送至部署环境配置的模型服务商或 Cloudflare AI；实际接收方取决于部署配置。",
+          "使用默认聊天功能时，消息、选购偏好和相关工具结果可能发送至部署环境配置的模型服务商或 Cloudflare AI。实际接收方取决于部署配置。",
           "配置自定义模型后，浏览器会将消息、用于推荐的商品清单以及所需的接口凭证直接发送至您填写的接口地址。接收方、处理地点、保存期限和进一步使用由该服务商的政策及您的配置决定，请使用前确认。",
         ],
       },
       {
         heading: "保存与删除",
         paragraphs: [
-          "本地数据通常保留至您删除或浏览器清理为止。购物车访客 Cookie 的有效期为 30 天；服务端购物车记录保存在数据库中，当前实现未设置自动删除期限。",
+          "对话和查询记录保存在当前浏览器。访客 Cookie 的有效期为 30 天。您可以在购物车通过“重置演示数据”清空当前访客的购物车、模拟订单及选购偏好。",
           "删除本地数据不会自动删除已发送给模型服务商的数据或服务端数据库中的购物车记录；有关第三方数据的删除，请联系相应服务商。",
         ],
       },
@@ -120,7 +120,7 @@ export const agreements: Record<
       {
         heading: "Information and purposes",
         paragraphs: [
-          "The browser requests product, category and cart data. The cart uses a visitor identifier cookie and stores the corresponding products and quantities in a server database.",
+          "The store uses a visitor cookie. The server associates cart items and quantities, demo orders, saved shopping preferences, and daily model usage with that visitor.",
           "Messages you send are submitted to the chat endpoint. A request may include your current message and some previous completed messages for context; avoid unnecessary sensitive information.",
         ],
       },
@@ -134,14 +134,14 @@ export const agreements: Record<
       {
         heading: "Model providers",
         paragraphs: [
-          "With default chat, messages are handled by this service and may be sent to the model provider configured in the deployment or to Cloudflare AI. The recipient depends on deployment configuration.",
+          "Default chat may send messages, shopping preferences, and related tool results to the configured model provider or to Cloudflare AI. The recipient depends on deployment configuration.",
           "With a custom model, your browser sends messages, a product list used for recommendations and required credentials directly to your configured endpoint. Check the provider's policy and your configuration for recipients, location, retention and further use.",
         ],
       },
       {
         heading: "Retention and deletion",
         paragraphs: [
-          "Local data generally remains until you delete it or the browser clears it. The cart visitor cookie lasts 30 days; the current implementation does not automatically delete server cart records.",
+          "Chats and query activity are stored in this browser. The visitor cookie lasts 30 days. Use Reset demo data in the cart to clear the current visitor's cart, demo orders, and shopping preferences.",
           "Deleting local data does not automatically delete data already sent to model providers or server cart records. Contact the relevant provider about its data.",
         ],
       },

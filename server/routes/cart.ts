@@ -1,24 +1,14 @@
 import { Hono } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
-import { database } from "../db";
+import { commerceDatabase } from "../commerce-db";
+import { visitorSession } from "./visitor";
 import { getCart, updateCart } from "../services/cart";
 import { fail, ok, type AppEnv } from "./shared";
 
 const app = new Hono<AppEnv>();
 
-app.use("/api/cart", async (c, next) => {
-  const id = z.uuid().safeParse(getCookie(c, "visitor"));
-  const visitor = id.success ? id.data : crypto.randomUUID();
-  if (!id.success)
-    setCookie(c, "visitor", visitor, {
-      httpOnly: true,
-      sameSite: "Lax",
-      path: "/api/cart",
-      maxAge: 2592000,
-    });
-  c.set("visitor", visitor);
-  await database(c.env.DB);
+app.use("/api/cart", visitorSession, async (c, next) => {
+  await commerceDatabase(c.env.DB);
   await next();
 });
 

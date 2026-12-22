@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
+    "test": "node migration-check.mjs && node smoke.mjs",
+    "deploy": "vue-tsc -b && cf deploy",
     "preview": "vite preview"
   },
   "dependencies": {
